@@ -26,6 +26,15 @@ func glossaryEnabled(e glossaryEntry) bool {
 	return e.Enabled == nil || *e.Enabled
 }
 
+type comicAIOptions struct {
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	TimeoutMs     int    `json:"timeoutMs"`
+	TitleEnabled  *bool  `json:"titleEnabled,omitempty"`
+	TitleProvider string `json:"titleProvider"`
+	TitleModel    string `json:"titleModel"`
+}
+
 type novelAIOptions struct {
 	Provider      string `json:"provider"`
 	Model         string `json:"model"`

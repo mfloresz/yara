@@ -83,6 +83,8 @@ func (s *Server) runJob(plan *jobRunPlan) error {
 			return s.processComicDownloadJob(runCtx, job)
 		case "check":
 			return s.processComicCheckJob(runCtx, job)
+		case store.MangaJobOperation:
+			return s.processComicMangaJob(runCtx, job, plan)
 		default:
 			return fmt.Errorf("comic job %s has unsupported operation %q", job.ID, job.Operation)
 		}

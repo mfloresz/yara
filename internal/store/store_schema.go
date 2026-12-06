@@ -627,7 +627,7 @@ func (s *Store) ensureJobsCollection(users, novels, comics *core.Collection) (*c
 		}
 		if opField := c.Fields.GetByName("operation"); opField != nil {
 			if sel, ok := opField.(*core.SelectField); ok {
-				needed := []string{"download", "check", "generate-glossary"}
+				needed := []string{"download", "check", "generate-glossary", MangaJobOperation}
 				changed := false
 				for _, v := range needed {
 					found := false
@@ -681,7 +681,7 @@ func (s *Store) ensureJobsCollection(users, novels, comics *core.Collection) (*c
 	c.Fields.Add(&core.RelationField{Name: "novel", CollectionId: novels.Id, MaxSelect: 1, CascadeDelete: true})
 	c.Fields.Add(&core.RelationField{Name: "comic", CollectionId: comics.Id, MaxSelect: 1, CascadeDelete: true})
 	c.Fields.Add(&core.SelectField{Name: "status", Values: []string{"pending", "running", "done", "cancelled", "failed"}, MaxSelect: 1})
-	c.Fields.Add(&core.SelectField{Name: "operation", Values: []string{"translate", "refine", "download", "check", "generate-glossary"}, MaxSelect: 1})
+	c.Fields.Add(&core.SelectField{Name: "operation", Values: []string{"translate", "refine", "download", "check", "generate-glossary", MangaJobOperation}, MaxSelect: 1})
 	c.Fields.Add(&core.TextField{Name: "provider", Max: 120})
 	c.Fields.Add(&core.TextField{Name: "model", Max: 200})
 	c.Fields.Add(&core.TextField{Name: "chapter_ids", Max: 10000000})
@@ -1053,6 +1053,10 @@ func (s *Store) ensureComicsCollection(users *core.Collection) (*core.Collection
 	c.Fields.Add(&core.BoolField{Name: "is_public"})
 	c.Fields.Add(&core.NumberField{Name: "chapter_count"})
 	c.Fields.Add(&core.NumberField{Name: "downloaded_count"})
+	c.Fields.Add(&core.NumberField{Name: "translated_count"})
+	c.Fields.Add(&core.TextField{Name: "glossary", Max: 10000000})
+	c.Fields.Add(&core.TextField{Name: "ai_options"})
+	c.Fields.Add(&core.TextField{Name: "manga_options"})
 	c.Fields.Add(&core.NumberField{Name: "max_chapter_order"})
 	c.Fields.Add(&core.TextField{Name: "last_checked_at", Max: 30})
 	c.Fields.Add(&core.NumberField{Name: "last_check_new_chapters"})
@@ -1081,9 +1085,13 @@ func (s *Store) migrateComicsCollection(c *core.Collection) (*core.Collection, e
 		&core.SelectField{Name: "status", Values: []string{"ongoing", "completed", "hiatus", "cancelled"}, MaxSelect: 1},
 		&core.TextField{Name: "tags"},
 		&core.NumberField{Name: "downloaded_count"},
+		&core.NumberField{Name: "translated_count"},
 		&core.NumberField{Name: "max_chapter_order"},
 		&core.TextField{Name: "last_checked_at", Max: 30},
 		&core.NumberField{Name: "last_check_new_chapters"},
+		&core.TextField{Name: "glossary", Max: 10000000},
+		&core.TextField{Name: "ai_options"},
+		&core.TextField{Name: "manga_options"},
 	} {
 		if err := s.ensureField(c, f); err != nil {
 			return nil, err
@@ -1117,6 +1125,23 @@ func (s *Store) ensureComicChaptersCollection(comics *core.Collection) (*core.Co
 		if err := s.ensureComicChaptersIndexes(c); err != nil {
 			return nil, err
 		}
+		// Visual translation adds the `translated` chapter status; existing
+		// installs need it appended to the select values (idempotent).
+		if f, ok := c.Fields.GetByName("status").(*core.SelectField); ok {
+			found := false
+			for _, v := range f.Values {
+				if v == ComicChapterTranslated {
+					found = true
+					break
+				}
+			}
+			if !found {
+				f.Values = append(f.Values, ComicChapterTranslated)
+				if err := s.App.Save(c); err != nil {
+					return nil, err
+				}
+			}
+		}
 		return c, nil
 	}
 	c := core.NewBaseCollection(ComicChaptersCollection)
@@ -1135,7 +1160,7 @@ func (s *Store) ensureComicChaptersCollection(comics *core.Collection) (*core.Co
 	c.Fields.Add(&core.NumberField{Name: "position"})
 	c.Fields.Add(&core.BoolField{Name: "excluded"})
 	c.Fields.Add(&core.TextField{Name: "title", Max: 500})
-	c.Fields.Add(&core.SelectField{Name: "status", Values: []string{ComicChapterPending, ComicChapterProcessing, ComicChapterDone, ComicChapterFailed, ComicChapterPartial}, MaxSelect: 1})
+	c.Fields.Add(&core.SelectField{Name: "status", Values: []string{ComicChapterPending, ComicChapterProcessing, ComicChapterDone, ComicChapterTranslated, ComicChapterFailed, ComicChapterPartial}, MaxSelect: 1})
 	c.Fields.Add(&core.EditorField{Name: "error_message"})
 	// source_key is the parser script's stable identity for a chapter
 	// (chapterKey, defaulting to the chapter URL) and the primary input to the
@@ -1172,6 +1197,20 @@ const comicPageMaxSize int64 = 25 << 20 // 25MB
 
 func (s *Store) ensureComicPagesCollection(comics, chapters *core.Collection) (*core.Collection, error) {
 	if existing, err := s.App.FindCollectionByNameOrId(ComicPagesCollection); err == nil {
+		for _, f := range []core.Field{
+			&core.TextField{Name: "blocks_json"},
+			&core.FileField{Name: "cleaned_image", MaxSelect: 1, MaxSize: comicPageMaxSize, Protected: true},
+			&core.FileField{Name: "translated_image", MaxSelect: 1, MaxSize: comicPageMaxSize, Protected: true},
+			&core.SelectField{Name: "manga_status", Values: []string{ComicPageStatusPending, ComicPageStatusProcessing, ComicPageStatusDone, ComicPageStatusFailed}, MaxSelect: 1},
+			&core.EditorField{Name: "manga_error"},
+			&core.NumberField{Name: "block_count"},
+			&core.BoolField{Name: "excluded"},
+			&core.TextField{Name: "translated_at", Max: 30},
+		} {
+			if err := s.ensureField(existing, f); err != nil {
+				return nil, err
+			}
+		}
 		return existing, nil
 	}
 	c := core.NewBaseCollection(ComicPagesCollection)
@@ -1187,6 +1226,14 @@ func (s *Store) ensureComicPagesCollection(comics, chapters *core.Collection) (*
 	c.Fields.Add(&core.NumberField{Name: "page_order", Required: true})
 	c.Fields.Add(&core.TextField{Name: "source_url", Max: 1000})
 	c.Fields.Add(&core.FileField{Name: "image", Required: true, MaxSelect: 1, MaxSize: comicPageMaxSize, Protected: true})
+	c.Fields.Add(&core.TextField{Name: "blocks_json"})
+	c.Fields.Add(&core.FileField{Name: "cleaned_image", MaxSelect: 1, MaxSize: comicPageMaxSize, Protected: true})
+	c.Fields.Add(&core.FileField{Name: "translated_image", MaxSelect: 1, MaxSize: comicPageMaxSize, Protected: true})
+	c.Fields.Add(&core.SelectField{Name: "manga_status", Values: []string{ComicPageStatusPending, ComicPageStatusProcessing, ComicPageStatusDone, ComicPageStatusFailed}, MaxSelect: 1})
+	c.Fields.Add(&core.EditorField{Name: "manga_error"})
+	c.Fields.Add(&core.NumberField{Name: "block_count"})
+	c.Fields.Add(&core.BoolField{Name: "excluded"})
+	c.Fields.Add(&core.TextField{Name: "translated_at", Max: 30})
 	addSystemDateFields(c)
 	c.AddIndex("idx_comic_pages_unique", true, "chapter,page_order", "")
 	c.AddIndex("idx_comic_pages_chapter", false, "chapter", "")

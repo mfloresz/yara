@@ -126,6 +126,66 @@
             </SettingsSection>
 
             <SettingsSection
+              id="settings-manga"
+              title="Procesador visual (comics)"
+              description="Servicio externo de detección, OCR, limpieza y render para traducir páginas de cómic. El token nunca sale del servidor."
+            >
+              <div class="settings-block-label">Conexión</div>
+              <div class="row-wrap">
+                <div style="flex: 1; min-width: 220px">
+                  <label class="small muted" for="manga-url">Server URL (Colab / GPU)</label>
+                  <n-input id="manga-url" v-model:value="manga.serverUrl" :style="{ fontFamily: 'monospace' }" placeholder="https://..." />
+                </div>
+              </div>
+              <div class="row-wrap" style="margin-top: 0.5rem">
+                <div style="flex: 1; min-width: 220px">
+                  <label class="small muted" for="manga-token">Token (CT_TOKEN)</label>
+                  <n-input id="manga-token" v-model:value="mangaToken" type="password" show-password-on="click" :placeholder="manga.tokenConfigured ? '••••••••••••' : 'Token del procesador (opcional)'" />
+                </div>
+                <n-button secondary size="small" :disabled="!mangaToken.trim()" :loading="savingMangaToken" @click="saveMangaToken">Guardar token</n-button>
+                <n-button secondary size="small" :disabled="!manga.tokenConfigured" @click="deleteMangaToken">Eliminar token</n-button>
+                <n-button secondary size="small" :disabled="!manga.serverUrl?.trim()" :loading="testingManga" @click="testManga">Probar conexión</n-button>
+              </div>
+              <div v-if="mangaStatus" class="small muted" style="margin-top: 0.35rem">{{ mangaStatus }}</div>
+
+              <n-divider style="margin: 1rem 0" />
+              <div class="settings-block-label">Defaults visuales</div>
+              <div class="row-wrap">
+                <div style="flex: 1; min-width: 180px">
+                  <label class="small muted" for="manga-ocr">OCR engine</label>
+                  <n-select id="manga-ocr" v-model:value="manga.ocrLang" :options="ocrOptions" />
+                </div>
+                <div style="flex: 1; min-width: 180px">
+                  <label class="small muted" for="manga-fmt">Formato imagen</label>
+                  <n-select id="manga-fmt" v-model:value="manga.imgFmt" :options="imgFmtOptions" />
+                </div>
+                <FieldNumber v-model="mangaHd" label="HD limit (px)" :min="0" wrapper-style="min-width: 140px; flex: 1" />
+              </div>
+              <div class="small muted" style="margin-top: 0.35rem">Si el procesador devuelve 524 (timeout del túnel), baja el HD limit a 768.</div>
+              <div class="row-wrap" style="margin-top: 0.75rem">
+                <div style="flex: 1; min-width: 180px">
+                  <label class="small muted" for="manga-font">Fuente (vacío = defecto del servidor)</label>
+                  <n-input id="manga-font" v-model:value="manga.fontFamily" placeholder="" />
+                </div>
+                <FieldNumber v-model="mangaFontMax" label="Fuente máx" :min="10" wrapper-style="min-width: 120px; flex: 1" />
+                <FieldNumber v-model="mangaFontMin" label="Fuente mín" :min="6" wrapper-style="min-width: 120px; flex: 1" />
+              </div>
+              <div class="row-wrap" style="margin-top: 0.75rem">
+                <div style="flex: 1; min-width: 160px">
+                  <label class="small muted" for="manga-font-color">Color de fuente</label>
+                  <n-input id="manga-font-color" v-model:value="manga.fontColor" placeholder="#000000" />
+                </div>
+                <div style="flex: 1; min-width: 160px">
+                  <label class="small muted" for="manga-outline-color">Color de contorno</label>
+                  <n-input id="manga-outline-color" v-model:value="manga.outlineColor" placeholder="#FFFFFF" />
+                </div>
+                <SettingsRow title="Contorno" description="Borde alrededor del texto renderizado.">
+                  <n-switch v-model:value="manga.outline" aria-label="Contorno del texto" />
+                </SettingsRow>
+              </div>
+            </SettingsSection>
+
+            <SettingsSection
               id="settings-translation"
               title="Traducción"
               description="Modelo de títulos, segmentación y verificaciones."
@@ -456,6 +516,7 @@ import { useAppServices } from "@/app/services";
 import { useProviders } from "@/composables/useProviders";
 import { useRouter } from "vue-router";
 import type { GeneralPromptRecord, ServerSettings, WorkerToken } from "@/api/types";
+import type { MangaVisualSettings } from "@/domain";
 
 const message = useMessage();
 const router = useRouter();
@@ -473,6 +534,36 @@ const timeoutSec = ref(120);
 const titleEnabled = ref(false);
 const concurrencyEnabled = ref(false);
 const concurrencyCount = ref(3);
+
+const manga = ref<MangaVisualSettings>({ serverUrl: "", tokenConfigured: false, ocrLang: "latin", hdLimit: 1024, imgFmt: "webp", fontFamily: "", fontSizeMax: 120, fontSizeMin: 10, fontColor: "#000000", outlineColor: "#FFFFFF", outline: true });
+const mangaToken = ref("");
+const savingMangaToken = ref(false);
+const testingManga = ref(false);
+const mangaStatus = ref("");
+const ocrOptions = [
+  { label: "Chino/Japonés (ch)", value: "ch" },
+  { label: "Inglés (en)", value: "en" },
+  { label: "Coreano (korean)", value: "korean" },
+  { label: "Latino (latin)", value: "latin" },
+  { label: "Eslavo (eslav)", value: "eslav" },
+];
+const imgFmtOptions = [
+  { label: "WebP", value: "webp" },
+  { label: "JPEG", value: "jpeg" },
+  { label: "PNG", value: "png" },
+];
+const mangaHd = computed({
+  get: () => manga.value.hdLimit ?? null,
+  set: (v: number | null) => { manga.value.hdLimit = v ?? 1024; },
+});
+const mangaFontMax = computed({
+  get: () => manga.value.fontSizeMax ?? null,
+  set: (v: number | null) => { manga.value.fontSizeMax = v ?? 120; },
+});
+const mangaFontMin = computed({
+  get: () => manga.value.fontSizeMin ?? null,
+  set: (v: number | null) => { manga.value.fontSizeMin = v ?? 10; },
+});
 
 const workerTokens = ref<WorkerToken[]>([]);
 const workerTokensLoading = ref(false);
@@ -527,6 +618,7 @@ async function submitPasswordChange() {
 const sections = [
   { id: "general", label: "General", icon: SettingsOutline },
   { id: "provider", label: "Proveedor IA", icon: ServerOutline },
+  { id: "manga", label: "Manga visual", icon: LanguageOutline },
   { id: "translation", label: "Traducción", icon: LanguageOutline },
   { id: "prompts", label: "Prompts", icon: DocumentTextOutline },
   { id: "worker", label: "Browser Worker", icon: GlobeOutline },
@@ -649,6 +741,7 @@ function snapshot() {
     titleEnabled.value,
     concurrencyEnabled.value,
     concurrencyCount.value,
+    manga.value,
   ]);
 }
 
@@ -663,6 +756,9 @@ async function load() {
       api.prompts.list(),
       reloadProviders(),
     ]);
+    try {
+      manga.value = { ...manga.value, ...(await api.mangaSettings.get()) };
+    } catch { /* manga settings optional */ }
     settings.value = settingsResponse;
     settings.value.checkModel = settingsResponse.checkModel ?? "";
     prompts.value = promptsResponse;
@@ -762,6 +858,43 @@ async function deleteKey() {
   }
 }
 
+async function saveMangaToken() {
+  if (!mangaToken.value.trim()) return;
+  savingMangaToken.value = true;
+  try {
+    manga.value = await api.mangaSettings.saveToken(mangaToken.value.trim());
+    mangaToken.value = "";
+    message.success("Token del procesador guardado");
+  } catch (err) {
+    message.error(`Error al guardar el token: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    savingMangaToken.value = false;
+  }
+}
+
+async function deleteMangaToken() {
+  try {
+    await api.mangaSettings.deleteToken();
+    manga.value = await api.mangaSettings.get();
+    message.success("Token del procesador eliminado");
+  } catch (err) {
+    message.error(`Error al eliminar el token: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function testManga() {
+  testingManga.value = true;
+  mangaStatus.value = "";
+  try {
+    const res = await api.mangaSettings.test();
+    mangaStatus.value = res.ok ? `OK · ${res.device || "?"} · ${res.fontsCount ?? 0} fuentes` : "Sin respuesta";
+  } catch (err) {
+    mangaStatus.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    testingManga.value = false;
+  }
+}
+
 async function save() {
   if (!settings.value) return;
   saving.value = true;
@@ -776,6 +909,7 @@ async function save() {
       settings.value.titleModel = "";
     }
     settings.value.checkModel = (settings.value.checkModel ?? "").trim();
+    await api.mangaSettings.update(manga.value);
     settings.value = await api.settings.update(settings.value);
     applyTheme(settings.value.theme);
     await Promise.all([

@@ -14,6 +14,7 @@ import (
 	"translator-server/internal/ai"
 	"translator-server/internal/comicdownloader"
 	"translator-server/internal/config"
+	"translator-server/internal/mangatranslate"
 	"translator-server/internal/store"
 )
 
@@ -76,6 +77,9 @@ type Server struct {
 	// direct HTTP with a lazy browser-worker fallback scoped to the owning
 	// user (see proxy_http_client.go).
 	ComicDownloaderFactory func(userID string) *comicdownloader.Downloader
+	// MangaClientFactory builds the external visual-processor client.
+	// Tests inject a mock processor; production leaves it nil.
+	MangaClientFactory func(serverURL, token string) *mangatranslate.Client
 	// BrowserJobEnqueuer overrides EnqueueBrowserJob for the parser fetcher's
 	// worker relay. Tests set it to stub the connected browser worker;
 	// production leaves it nil and jobs go through the real queue. The ctx

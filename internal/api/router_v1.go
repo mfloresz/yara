@@ -25,6 +25,7 @@ func registerV1Routes(router *pbrouter.Router[*core.RequestEvent], s *Server) {
 
 	registerV1NovelRoutes(authed, s)
 	registerV1ComicRoutes(authed, s)
+	registerV1ComicMangaRoutes(authed, s)
 	registerV1NovelImageRoutes(authed, s)
 	registerV1ChapterRoutes(authed, s)
 	registerV1JobRoutes(authed, s)

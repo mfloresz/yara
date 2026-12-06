@@ -30,7 +30,7 @@ func parseJSONFields(n *store.Novel) map[string]any {
 		"maxChapterOrder": n.MaxChapterOrder, "lastCheckedAt": n.LastCheckedAt,
 		"lastCheckNewChapters": n.LastCheckNewChapters, "lastReadAt": n.LastReadAt,
 		"readingStatus": n.ReadingStatus,
-		"createdAt": n.CreatedAt, "updatedAt": n.UpdatedAt,
+		"createdAt":     n.CreatedAt, "updatedAt": n.UpdatedAt,
 	}
 	var gl, tags, aio, tro, cr any
 	_ = json.Unmarshal([]byte(n.Glossary), &gl)
@@ -387,14 +387,34 @@ func (s *Server) comicResponse(c *store.Comic) map[string]any {
 		"notes": c.Notes, "url": c.URL, "status": c.Status, "tags": tags,
 		"coverPath": c.CoverPath, "thumbnailPath": c.ThumbnailPath,
 		"isPublic":     c.IsPublic,
-		"chapterCount": c.ChapterCount, "downloadedCount": c.DownloadedCount,
+		"chapterCount": c.ChapterCount, "downloadedCount": c.DownloadedCount, "translatedCount": c.TranslatedCount,
 		"maxChapterOrder": c.MaxChapterOrder,
 		"lastCheckedAt":   c.LastCheckedAt, "lastCheckNewChapters": c.LastCheckNewChapters,
 		"lastReadAt": c.LastReadAt, "readingStatus": c.ReadingStatus,
-		"createdAt":  c.CreatedAt, "updatedAt": c.UpdatedAt,
+		"createdAt": c.CreatedAt, "updatedAt": c.UpdatedAt,
 	}
 	m["canUpdate"] = s.parserSupportsURL(c.OwnerID, c.URL)
 	m["requiresBrowser"] = s.parserURLRequiresBrowser(c.OwnerID, c.URL)
+	// Translation config blobs: only emitted when set, so the library list
+	// stays light for comics without a glossary.
+	if strings.TrimSpace(c.Glossary) != "" && c.Glossary != "[]" {
+		var glossary any
+		if err := json.Unmarshal([]byte(c.Glossary), &glossary); err == nil {
+			m["glossary"] = glossary
+		}
+	}
+	if strings.TrimSpace(c.AIOptions) != "" {
+		var aiOptions any
+		if err := json.Unmarshal([]byte(c.AIOptions), &aiOptions); err == nil {
+			m["aiOptions"] = aiOptions
+		}
+	}
+	if strings.TrimSpace(c.MangaOptions) != "" && c.MangaOptions != "{}" {
+		var mangaOptions any
+		if err := json.Unmarshal([]byte(c.MangaOptions), &mangaOptions); err == nil {
+			m["mangaOptions"] = mangaOptions
+		}
+	}
 	return m
 }
 
@@ -440,25 +460,92 @@ func comicChapterRecord(ch store.ComicChapter, pages []store.ComicPage) map[stri
 	return m
 }
 
+func comicPageRecord(p store.ComicPage) map[string]any {
+	return map[string]any{
+		"id":                     p.ID,
+		"chapterId":              p.ChapterID,
+		"comicId":                p.ComicID,
+		"pageOrder":              p.PageOrder,
+		"sourceUrl":              p.SourceURL,
+		"url":                    p.URL,
+		"cleanedUrl":             p.CleanedURL,
+		"translatedUrl":          p.TranslatedURL,
+		"thumbnailUrl":           p.ThumbnailURL,
+		"translatedThumbnailUrl": p.TranslatedThumbnailURL,
+		"hasBlocks":              p.HasBlocks,
+		"blockCount":             p.BlockCount,
+		"mangaStatus":            p.MangaStatus,
+		"mangaError":             p.MangaError,
+		"excluded":               p.Excluded,
+		"createdAt":              p.CreatedAt,
+		"updatedAt":              p.UpdatedAt,
+	}
+}
+
 func comicPageRecords(pages []store.ComicPage) []map[string]any {
 	out := make([]map[string]any, 0, len(pages))
 	for _, p := range pages {
-		out = append(out, map[string]any{
-			"id":        p.ID,
-			"chapterId": p.ChapterID,
-			"comicId":   p.ComicID,
-			"pageOrder": p.PageOrder,
-			"sourceUrl": p.SourceURL,
-			"url":       p.URL,
-		})
+		out = append(out, comicPageRecord(p))
 	}
 	return out
+}
+
+// comicMangaPageRecord shapes the editor detail for one page: the editable
+// OCR blocks plus the three image variants.
+func comicMangaPageRecord(p store.ComicPage) map[string]any {
+	var blocks any
+	_ = json.Unmarshal([]byte(p.BlocksJSON), &blocks)
+	if blocks == nil {
+		blocks = []any{}
+	}
+	return map[string]any{
+		"id":                     p.ID,
+		"chapterId":              p.ChapterID,
+		"comicId":                p.ComicID,
+		"pageOrder":              p.PageOrder,
+		"originalUrl":            p.URL,
+		"url":                    p.URL,
+		"cleanedUrl":             p.CleanedURL,
+		"translatedUrl":          p.TranslatedURL,
+		"thumbnailUrl":           p.ThumbnailURL,
+		"translatedThumbnailUrl": p.TranslatedThumbnailURL,
+		"blocks":                 blocks,
+		"blockCount":             p.BlockCount,
+		"hasBlocks":              p.HasBlocks,
+		"mangaStatus":            p.MangaStatus,
+		"mangaError":             p.MangaError,
+		"excluded":               p.Excluded,
+		"createdAt":              p.CreatedAt,
+		"updatedAt":              p.UpdatedAt,
+	}
+}
+
+func comicMangaSettingsRecord(s store.MangaVisualSettings) map[string]any {
+	outline := true
+	if s.Outline != nil {
+		outline = *s.Outline
+	}
+	return map[string]any{
+		"serverUrl":       s.ServerURL,
+		"tokenConfigured": s.TokenConfigured,
+		"tokenUpdatedAt":  s.TokenUpdatedAt,
+		"ocrLang":         s.OcrLang,
+		"hdLimit":         s.HdLimit,
+		"imgFmt":          s.ImgFmt,
+		"fontFamily":      s.FontFamily,
+		"fontSizeMax":     s.FontSizeMax,
+		"fontSizeMin":     s.FontSizeMin,
+		"fontColor":       s.FontColor,
+		"outlineColor":    s.OutlineColor,
+		"outline":         outline,
+	}
 }
 
 func comicChapterStatsRecord(stats *store.ComicChapterStats) map[string]any {
 	return map[string]any{
 		"totalChapters":      stats.TotalChapters,
 		"downloadedChapters": stats.DownloadedChapters,
+		"translatedChapters": stats.TranslatedChapters,
 		"failedChapters":     stats.FailedChapters,
 		"maxChapterOrder":    stats.MaxChapterOrder,
 	}

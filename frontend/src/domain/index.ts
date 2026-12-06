@@ -124,7 +124,7 @@ export type TranslationJob = {
   id: string;
   novelId: string;
   status: TranslationJobStatus;
-  operation?: "translate" | "refine" | "download" | "check" | "generate-glossary";
+  operation?: "translate" | "refine" | "download" | "check" | "generate-glossary" | "manga-translate";
   provider?: string;
   model?: string;
   totalChapters: number;
@@ -186,7 +186,7 @@ export type ChapterUpsertInput = {
 };
 
 export type TranslationJobOptions = {
-  operation?: "translate" | "refine" | "download" | "check" | "generate-glossary";
+  operation?: "translate" | "refine" | "download" | "check" | "generate-glossary" | "manga-translate";
   provider?: string;
   model?: string;
 };
@@ -260,6 +260,10 @@ export type Comic = {
   isPublic: boolean;
   chapterCount: number;
   downloadedCount: number;
+  translatedCount?: number;
+  glossary?: GlossaryEntry[];
+  aiOptions?: Record<string, unknown>;
+  mangaOptions?: ComicMangaOptions;
   maxChapterOrder: number;
   lastCheckedAt?: string;
   lastCheckNewChapters?: number;
@@ -274,6 +278,7 @@ export type ComicChapterStatus =
   | "pending"
   | "processing"
   | "done"
+  | "translated"
   | "failed"
   | "partial";
 
@@ -299,6 +304,71 @@ export type ComicPage = {
   pageOrder: number;
   sourceUrl: string;
   url: string;
+  cleanedUrl?: string;
+  translatedUrl?: string;
+  thumbnailUrl?: string;
+  translatedThumbnailUrl?: string;
+  hasBlocks?: boolean;
+  blockCount?: number;
+  mangaStatus?: ComicPageStatus;
+  mangaError?: string;
+  excluded?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type ComicPageStatus = "pending" | "processing" | "done" | "failed";
+
+export type ComicMangaBlock = {
+  id: number;
+  xyxy: [number, number, number, number];
+  bubble_xyxy?: [number, number, number, number] | null;
+  text_class?: string;
+  angle?: number;
+  direction?: string;
+  text?: string;
+  translation?: string;
+  font_color?: number[];
+};
+
+export type ComicMangaPageDetail = ComicPage & {
+  originalUrl: string;
+  blocks: ComicMangaBlock[];
+};
+
+export type MangaVisualSettings = {
+  serverUrl: string;
+  tokenConfigured: boolean;
+  tokenUpdatedAt?: string;
+  ocrLang: string;
+  hdLimit: number;
+  imgFmt: string;
+  fontFamily: string;
+  fontSizeMax: number;
+  fontSizeMin: number;
+  fontColor: string;
+  outlineColor: string;
+  outline: boolean;
+};
+
+export type ComicMangaOptions = {
+  ocrLang?: string;
+  hdLimit?: number;
+  imgFmt?: string;
+  fontFamily?: string;
+  fontSizeMax?: number;
+  fontSizeMin?: number;
+  fontColor?: string;
+  outlineColor?: string;
+  outline?: boolean;
+};
+
+export type MangaTestResult = {
+  ok: boolean;
+  device?: string;
+  providers?: string[];
+  fonts?: string[];
+  fontsCount?: number;
 };
 
 export type ComicChapter = ComicChapterSummary & {
@@ -309,6 +379,7 @@ export type ComicChapter = ComicChapterSummary & {
 export type ComicChapterStats = {
   totalChapters: number;
   downloadedChapters: number;
+  translatedChapters?: number;
   failedChapters: number;
   maxChapterOrder: number;
 };

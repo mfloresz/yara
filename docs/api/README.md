@@ -783,6 +783,12 @@ are no translate/refine surfaces yet.
 | `POST /comics/import-zip` | ZIP of images (one folder per chapter) |
 | `POST /comics/{id}/check-preview`, `/update-from-url`, `/redownload-from-url` | Update checks and downloads |
 | `GET /comics/{id}/jobs` | The comic's jobs |
+| `POST /comics/{id}/jobs` | Create a visual-translation job (`operation: "manga-translate"`, `options.force` reprocesses done pages) |
+| `GET /comics/{id}/chapters/eligible?operation=manga-translate` | Chapters with downloaded pages, not processing |
+| `GET /comics/{id}/chapters/{chapterId}/pages/{pageId}/manga` | Editor detail: original/cleaned/translated URLs + editable OCR blocks |
+| `GET …/pages/{pageId}/cleaned`, `…/translated` | Cleaned / translated page image bytes |
+| `PUT …/pages/{pageId}/translation` | Save edited blocks and re-render only (no OCR/LLM) |
+| `GET/PUT /manga-settings`, `PUT/DELETE /manga-settings/token`, `POST /manga-settings/test` | External visual-processor settings (token encrypted, never returned) + health/fonts probe |
 
 Jobs live in the same `translation_jobs` collection as novels, carrying
 exactly one of `novel`/`comic`; the operations page and drawer show both.

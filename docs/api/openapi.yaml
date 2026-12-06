@@ -3119,6 +3119,197 @@ paths:
       summary: The comic's jobs (?failed=true filters).
       responses:
         "200": { $ref: '#/components/responses/EnvelopeList' }
+    post:
+      tags: [Comics]
+      summary: Create a visual-translation job (operation manga-translate; body {chapterIds, operation, options{provider, model, force, pageIds}}). Pages already translated or excluded are skipped unless force=true or the page is listed in pageIds. Excluded pages never enter jobs.
+      responses:
+        "201": { $ref: '#/components/responses/Envelope' }
+        "409": { $ref: '#/components/responses/BadRequest' }
+
+  /comics/{comicId}/chapters/eligible:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Chapters eligible for manga-translate (?operation=manga-translate) — downloaded pages, not processing.
+      responses:
+        "200": { $ref: '#/components/responses/EnvelopeList' }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/manga:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Editor detail for one page — originalUrl, cleanedUrl, translatedUrl and editable OCR blocks.
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/excluded:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [Comics]
+      summary: Toggle a page's persistent exclusion from visual translation (covers, credits, ads). Body {excluded}.
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/thumb:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Server-resized JPEG thumbnail (max height 350) of the original page, for page lists.
+      responses:
+        "200": { description: Image bytes }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/thumb-translated:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Server-resized JPEG thumbnail of the translated page variant.
+      responses:
+        "200": { description: Image bytes }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/cleaned:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Serve the cleaned (inpainted) page variant.
+      responses:
+        "200": { description: Image bytes }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/translated:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [Comics]
+      summary: Serve the translated (rendered) page variant.
+      responses:
+        "200": { description: Image bytes }
+
+  /comics/{comicId}/chapters/{chapterId}/pages/{pageId}/translation:
+    parameters:
+      - name: comicId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: chapterId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: pageId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [Comics]
+      summary: Save edited blocks and re-render only (no OCR/LLM). Body {blocks:[...]}.
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+        "502": { $ref: '#/components/responses/BadRequest' }
+
+  /manga-settings:
+    get:
+      tags: [Comics]
+      summary: The caller's visual-processor settings (token never returned, only tokenConfigured).
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+    put:
+      tags: [Comics]
+      summary: Update visual-processor settings (serverUrl, ocrLang, hdLimit, imgFmt, fonts, colors, outline).
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+
+  /manga-settings/token:
+    put:
+      tags: [Comics]
+      summary: Store the processor token (encrypted at rest). Body {token}.
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+    delete:
+      tags: [Comics]
+      summary: Delete the stored processor token.
+      responses:
+        "204": { description: No Content }
+
+  /manga-settings/test:
+    post:
+      tags: [Comics]
+      summary: Probe the processor (/health + /fonts server-side). Returns {ok, device, providers, fonts, fontsCount}; 502 processor_unreachable on failure.
+      responses:
+        "200": { $ref: '#/components/responses/Envelope' }
+        "502": { $ref: '#/components/responses/BadRequest' }
 
 components:
   securitySchemes:

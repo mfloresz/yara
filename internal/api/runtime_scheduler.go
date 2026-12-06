@@ -55,12 +55,12 @@ func (c jobClass) String() string {
 }
 
 // classifyJobOperation maps an operation to its scheduler class. AI work
-// (translate/refine/generate-glossary) and web work (download/check) have
-// separate pending queues and capacities. Unknown operations are rejected
-// instead of falling into translation implicitly.
+// (translate/refine/generate-glossary/manga-translate) and web work
+// (download/check) have separate pending queues and capacities. Unknown
+// operations are rejected instead of falling into translation implicitly.
 func classifyJobOperation(op string) (jobClass, bool) {
 	switch op {
-	case "translate", "refine", "generate-glossary":
+	case "translate", "refine", "generate-glossary", store.MangaJobOperation:
 		return aiClass, true
 	case "download", "check":
 		return webClass, true
@@ -86,9 +86,12 @@ type jobRunPlan struct {
 	jobID      string
 	class      jobClass
 	keys       []string
-	novel      *store.Novel       // pre-loaded for AI classes
-	cfg        *resolvedJobConfig // translate/refine
-	glossaryAI *store.AISettings  // generate-glossary
+	novel      *store.Novel         // pre-loaded for AI classes
+	cfg        *resolvedJobConfig   // translate/refine
+	glossaryAI *store.AISettings    // generate-glossary
+	comic      *store.Comic         // pre-loaded for manga-translate
+	manga      *resolvedMangaConfig // manga-translate visual processor config
+	mangaAI    *store.AISettings    // manga-translate block-translation provider
 	startedAt  time.Time
 }
 
@@ -172,8 +175,10 @@ func (s *Server) buildJobRunPlan(job *store.Job) (*jobRunPlan, error) {
 		return nil, fmt.Errorf("unknown job operation %q", job.Operation)
 	}
 	if job.ComicID != "" {
-		// Comic jobs never touch the AI config; they only need the comic
-		// exclusivity key and, for web jobs, the origin keys.
+		// Comic web jobs only need the comic exclusivity key and origin keys.
+		// manga-translate is AI work: it also resolves the visual-processor
+		// config and the block-translation provider once, here, so the keys
+		// reserved at dispatch match exactly what the job will use.
 		plan := &jobRunPlan{jobID: job.ID, class: class, keys: []string{"comic:" + job.ComicID}}
 		if class == webClass {
 			origins, err := webJobOrigins(job)
@@ -183,6 +188,28 @@ func (s *Server) buildJobRunPlan(job *store.Job) (*jobRunPlan, error) {
 			for _, o := range origins {
 				plan.keys = append(plan.keys, "web:"+o)
 			}
+			return plan, nil
+		}
+		if job.Operation == store.MangaJobOperation {
+			comic, err := s.Store.GetOwnedComic(job.OwnerID, job.ComicID)
+			if err != nil {
+				return nil, fmt.Errorf("get comic: %w", err)
+			}
+			plan.comic = comic
+			mcfg, err := s.resolveMangaConfig(job.OwnerID, comic)
+			if err != nil {
+				return nil, fmt.Errorf("resolve manga config: %w", err)
+			}
+			plan.manga = &mcfg
+			if url := strings.TrimSpace(mcfg.Settings.ServerURL); url != "" {
+				plan.keys = append(plan.keys, "manga:"+url)
+			}
+			aiSettings, _, err := s.resolveMangaAISettings(comic, job)
+			if err != nil {
+				return nil, fmt.Errorf("resolve manga AI settings: %w", err)
+			}
+			plan.mangaAI = &aiSettings
+			plan.keys = append(plan.keys, "ai:"+aiSettings.Provider)
 		}
 		return plan, nil
 	}
@@ -590,6 +617,19 @@ func (s *Server) admitNovelJob(e *core.RequestEvent, novelID string) (func(), er
 	}
 	if errors.Is(err, errNovelBusy) {
 		return nil, e.Error(http.StatusConflict, novelBusyMessage, nil)
+	}
+	return nil, e.InternalServerError("failed to check active jobs", err)
+}
+
+// admitComicJob is the HTTP flavor of acquireComicJobSlot (comics mirror of
+// admitNovelJob).
+func (s *Server) admitComicJob(e *core.RequestEvent, comicID string) (func(), error) {
+	unlock, err := s.acquireComicJobSlot(comicID)
+	if err == nil {
+		return unlock, nil
+	}
+	if errors.Is(err, errComicBusy) {
+		return nil, e.Error(http.StatusConflict, comicBusyMessage, nil)
 	}
 	return nil, e.InternalServerError("failed to check active jobs", err)
 }

@@ -10,6 +10,7 @@ const ComicsLibraryPage = () => import("@/pages/ComicsLibraryPage.vue");
 const ComicDetailPage = () => import("@/pages/ComicDetailPage.vue");
 const ComicChapterPage = () => import("@/pages/ComicChapterPage.vue");
 const ComicReaderPage = () => import("@/pages/ComicReaderPage.vue");
+const ComicMangaEditorPage = () => import("@/pages/ComicMangaEditorPage.vue");
 const SettingsPage = () => import("@/pages/SettingsPage.vue");
 const OperationsPage = () => import("@/pages/OperationsPage.vue");
 const NovelDetailPage = () => import("@/pages/NovelDetailPage.vue");
@@ -117,6 +118,12 @@ export const router = createRouter({
       path: "/comics/:comicId/chapters/:chapterId",
       name: "comic-chapter-detail",
       component: ComicChapterPage,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: "/comics/:comicId/chapters/:chapterId/manga",
+      name: "comic-manga-editor",
+      component: ComicMangaEditorPage,
       meta: { requiresAuth: true },
     },
     {

@@ -128,11 +128,27 @@ func (sharedJobHandlers) cancel(s *Server) func(*core.RequestEvent) error {
 		// A job still waiting in the dispatch queue must leave it now, without
 		// ever executing; the dispatcher is woken for the next candidates.
 		s.onJobCancelled(jobId)
-		if err := s.Store.ReconcileProcessingChaptersForJob(jobId); err != nil {
-			slog.Error("reconcile cancelled job chapters", "jobId", jobId, "error", err)
-		}
-		if err := s.Store.RecalculateNovelStats(job.NovelID); err != nil {
-			slog.Error("recalculate novel stats on cancel", "jobId", jobId, "error", err)
+		if job.ComicID != "" && job.Operation == store.MangaJobOperation {
+			if err := s.Store.ReconcileMangaChaptersForJob(jobId); err != nil {
+				slog.Error("reconcile cancelled manga job chapters", "jobId", jobId, "error", err)
+			}
+			if err := s.Store.RecalculateComicStats(job.ComicID); err != nil {
+				slog.Error("recalculate comic stats on cancel", "jobId", jobId, "error", err)
+			}
+		} else if job.ComicID != "" {
+			if err := s.Store.ReconcileProcessingComicChaptersForJob(jobId); err != nil {
+				slog.Error("reconcile cancelled comic job chapters", "jobId", jobId, "error", err)
+			}
+			if err := s.Store.RecalculateComicStats(job.ComicID); err != nil {
+				slog.Error("recalculate comic stats on cancel", "jobId", jobId, "error", err)
+			}
+		} else {
+			if err := s.Store.ReconcileProcessingChaptersForJob(jobId); err != nil {
+				slog.Error("reconcile cancelled job chapters", "jobId", jobId, "error", err)
+			}
+			if err := s.Store.RecalculateNovelStats(job.NovelID); err != nil {
+				slog.Error("recalculate novel stats on cancel", "jobId", jobId, "error", err)
+			}
 		}
 		updated, err := s.Store.GetOwnedJob(e.Auth.Id, jobId)
 		if err != nil {

@@ -82,10 +82,12 @@ func (s *Store) ReplaceComicChapterPages(chapterID string, uploads []ComicPageUp
 
 	chapter.Set("page_count", len(uploads))
 	// Fresh/failed downloads complete on pages; anything already carrying a
-	// meaningful state keeps it so re-downloads never clobber it.
+	// meaningful state keeps it so re-downloads never clobber it — except a
+	// translated/partial chapter: its page rows (and their visual
+	// translations) were just deleted above, so it falls back to `done`.
 	if len(uploads) > 0 {
 		switch chapter.GetString("status") {
-		case "", ComicChapterPending, ComicChapterFailed, ComicChapterProcessing:
+		case "", ComicChapterPending, ComicChapterFailed, ComicChapterProcessing, ComicChapterTranslated, ComicChapterPartial:
 			chapter.Set("status", ComicChapterDone)
 		}
 		chapter.Set("error_message", "")
@@ -122,19 +124,49 @@ func (s *Store) ListComicChapterPagesAccessible(userID, comicID, chapterID strin
 
 func comicPageFromRecord(rec *core.Record) ComicPage {
 	file := firstString(rec.GetStringSlice("image"))
+	cleanedFile := firstString(rec.GetStringSlice("cleaned_image"))
+	translatedFile := firstString(rec.GetStringSlice("translated_image"))
 	comicID := rec.GetString("comic")
 	chapterID := rec.GetString("chapter")
-	return ComicPage{
-		ID:        rec.Id,
-		ChapterID: chapterID,
-		ComicID:   comicID,
-		PageOrder: asInt(rec.GetFloat("page_order"), 0),
-		SourceURL: rec.GetString("source_url"),
-		FileName:  file,
-		URL:       "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/image",
-		CreatedAt: rec.GetString("created"),
-		UpdatedAt: rec.GetString("updated"),
+	blocksJSON := rec.GetString("blocks_json")
+	blockCount := asInt(rec.GetFloat("block_count"), 0)
+	if blockCount == 0 && strings.TrimSpace(blocksJSON) != "" && strings.TrimSpace(blocksJSON) != "[]" {
+		blockCount = -1
 	}
+	mangaStatus := rec.GetString("manga_status")
+	if mangaStatus == "" {
+		mangaStatus = ComicPageStatusPending
+	}
+	page := ComicPage{
+		ID:          rec.Id,
+		ChapterID:   chapterID,
+		ComicID:     comicID,
+		PageOrder:   asInt(rec.GetFloat("page_order"), 0),
+		SourceURL:   rec.GetString("source_url"),
+		FileName:    file,
+		URL:         "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/image",
+		BlocksJSON:  blocksJSON,
+		MangaStatus: mangaStatus,
+		MangaError:  rec.GetString("manga_error"),
+		Excluded:    rec.GetBool("excluded"),
+		BlockCount:  blockCount,
+		HasBlocks:   strings.TrimSpace(blocksJSON) != "" && strings.TrimSpace(blocksJSON) != "[]",
+		CreatedAt:   rec.GetString("created"),
+		UpdatedAt:   rec.GetString("updated"),
+	}
+	if cleanedFile != "" {
+		page.CleanedURL = "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/cleaned"
+	}
+	if translatedFile != "" {
+		page.TranslatedURL = "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/translated"
+		// ?w=256 versions the URL: thumbs are served immutable, so a changed
+		// generation recipe must not reuse the browser-cached old thumb.
+		page.TranslatedThumbnailURL = "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/thumb-translated?w=256"
+	}
+	if file != "" {
+		page.ThumbnailURL = "/api/v1/comics/" + comicID + "/chapters/" + chapterID + "/pages/" + rec.Id + "/thumb?w=256"
+	}
+	return page
 }
 
 // ReadComicPageBlob returns the raw image bytes + detected extension for a
@@ -150,8 +182,29 @@ func (s *Store) ReadComicPageBlob(userID, comicID, chapterID, pageID string) ([]
 	return s.readComicPageFile(rec)
 }
 
+// ReadComicPageVariant returns the cleaned or translated image blob for a
+// page, after verifying the caller can access the comic.
+func (s *Store) ReadComicPageVariant(userID, comicID, chapterID, pageID, variant string) ([]byte, string, error) {
+	if _, err := s.GetComicAccessible(userID, comicID); err != nil {
+		return nil, "", err
+	}
+	rec, err := s.App.FindRecordById(ComicPagesCollection, pageID)
+	if err != nil || rec.GetString("chapter") != chapterID || rec.GetString("comic") != comicID {
+		return nil, "", ErrNotFound
+	}
+	field := "cleaned_image"
+	if variant == "translated" {
+		field = "translated_image"
+	}
+	return s.readComicPageField(rec, field)
+}
+
 func (s *Store) readComicPageFile(rec *core.Record) ([]byte, string, error) {
-	fileName := firstString(rec.GetStringSlice("image"))
+	return s.readComicPageField(rec, "image")
+}
+
+func (s *Store) readComicPageField(rec *core.Record, field string) ([]byte, string, error) {
+	fileName := firstString(rec.GetStringSlice(field))
 	if fileName == "" {
 		return nil, "", ErrNotFound
 	}

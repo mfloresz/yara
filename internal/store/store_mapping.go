@@ -244,6 +244,10 @@ func (s *Store) comicFromRecord(record *core.Record) Comic {
 		IsPublic:             record.GetBool("is_public"),
 		ChapterCount:         asInt(record.GetFloat("chapter_count"), 0),
 		DownloadedCount:      asInt(record.GetFloat("downloaded_count"), 0),
+		TranslatedCount:      asInt(record.GetFloat("translated_count"), 0),
+		Glossary:             defaultString(record.GetString("glossary"), "[]"),
+		AIOptions:            record.GetString("ai_options"),
+		MangaOptions:         record.GetString("manga_options"),
 		MaxChapterOrder:      asInt(record.GetFloat("max_chapter_order"), 0),
 		LastCheckedAt:        record.GetString("last_checked_at"),
 		LastCheckNewChapters: asInt(record.GetFloat("last_check_new_chapters"), 0),
@@ -270,6 +274,15 @@ func applyComicToRecord(record *core.Record, comic *Comic) {
 	record.Set("status", normalizeComicStatus(comic.Status))
 	record.Set("tags", jsonString(parseComicTagsJSON(comic.Tags), "[]"))
 	record.Set("is_public", comic.IsPublic)
+	if comic.Glossary != "" {
+		record.Set("glossary", comic.Glossary)
+	}
+	if comic.AIOptions != "" {
+		record.Set("ai_options", comic.AIOptions)
+	}
+	if comic.MangaOptions != "" {
+		record.Set("manga_options", comic.MangaOptions)
+	}
 }
 
 func comicChapterFromRecord(record *core.Record) ComicChapter {

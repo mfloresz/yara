@@ -190,6 +190,7 @@ func (s *Store) comicChapterStatsForComic(comic *Comic) (*ComicChapterStats, err
 	return &ComicChapterStats{
 		TotalChapters:      comic.ChapterCount,
 		DownloadedChapters: comic.DownloadedCount,
+		TranslatedChapters: comic.TranslatedCount,
 		FailedChapters:     asInt(row.Failed, 0),
 		MaxChapterOrder:    comic.MaxChapterOrder,
 	}, nil
@@ -201,12 +202,14 @@ func (s *Store) RecalculateComicStats(comicID string) error {
 	stats := struct {
 		Total      int64   `db:"total"`
 		Downloaded int64   `db:"downloaded"`
+		Translated int64   `db:"translated"`
 		MaxOrder   float64 `db:"max_order"`
 	}{}
 	err := s.App.DB().NewQuery(`
 		SELECT
 			COALESCE(SUM(CASE WHEN excluded = 0 THEN 1 ELSE 0 END), 0) AS total,
-			COALESCE(SUM(CASE WHEN excluded = 0 AND status = 'done' THEN 1 ELSE 0 END), 0) AS downloaded,
+			COALESCE(SUM(CASE WHEN excluded = 0 AND status IN ('done', 'translated', 'partial') AND COALESCE(page_count, 0) > 0 THEN 1 ELSE 0 END), 0) AS downloaded,
+			COALESCE(SUM(CASE WHEN excluded = 0 AND status = 'translated' THEN 1 ELSE 0 END), 0) AS translated,
 			COALESCE(MAX(chapter_order), 0) AS max_order
 		FROM comic_chapters
 		WHERE comic = {:comic}
@@ -218,12 +221,14 @@ func (s *Store) RecalculateComicStats(comicID string) error {
 		UPDATE comics SET
 			chapter_count = {:total},
 			downloaded_count = {:downloaded},
+			translated_count = {:translated},
 			max_chapter_order = {:max_order},
 			updated = {:updated}
 		WHERE id = {:id}
 	`).Bind(dbx.Params{
 		"total":      int(stats.Total),
 		"downloaded": int(stats.Downloaded),
+		"translated": int(stats.Translated),
 		"max_order":  asInt(stats.MaxOrder, 0),
 		"updated":    types.NowDateTime().String(),
 		"id":         comicID,
@@ -789,9 +794,11 @@ func (s *Store) BulkExcludeComicChapters(userID, comicID string, ids []string) (
 // bulk helpers below write with raw UPDATEs, which bypass PocketBase field
 // validation, so the closed set is gated here.
 var allowedComicChapterStatuses = map[string]bool{
-	ComicChapterPending: true,
-	ComicChapterDone:    true,
-	ComicChapterFailed:  true,
+	ComicChapterPending:    true,
+	ComicChapterDone:       true,
+	ComicChapterTranslated: true,
+	ComicChapterFailed:     true,
+	ComicChapterPartial:    true,
 }
 
 // ListOwnedComicChapterIDsInOrderRange returns just the chapter ids of the comic —

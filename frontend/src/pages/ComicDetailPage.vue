@@ -84,6 +84,10 @@
             <template #icon><n-icon><CloudDownloadOutline /></n-icon></template>
             Buscar nuevos capítulos
           </n-button>
+          <n-button v-if="isOwner" secondary block :loading="translating" @click="translateComic">
+            <template #icon><n-icon><LanguageOutline /></n-icon></template>
+            Traducir páginas
+          </n-button>
           <n-button v-if="isOwner" secondary block @click="settingsOpen = true">
             <template #icon><n-icon><SettingsOutline /></n-icon></template>
             Configuración
@@ -117,6 +121,9 @@
           </n-tag>
           <n-tag size="small" round>{{ stats.totalChapters }} capítulos</n-tag>
           <n-tag size="small" round>{{ stats.downloadedChapters }} descargados</n-tag>
+          <n-tag v-if="stats.translatedChapters" type="success" size="small" round>
+            {{ stats.translatedChapters }} traducidos
+          </n-tag>
           <n-tag v-if="stats.failedChapters" type="error" size="small" round>
             {{ stats.failedChapters }} fallidos
           </n-tag>
@@ -192,6 +199,15 @@
               <n-tag :type="chapterStatusType(ch.status)" size="small" :bordered="false">
                 {{ statusLabels[ch.status] || ch.status }}
               </n-tag>
+              <n-button
+                v-if="ch.hasPages && !ch.excluded"
+                size="tiny"
+                quaternary
+                aria-label="Editar traducción visual"
+                @click="router.push(`/comics/${comic.id}/chapters/${ch.id}/manga`)"
+              >
+                Editar
+              </n-button>
               <n-button
                 v-if="ch.excluded"
                 size="tiny"
@@ -289,6 +305,7 @@ import {
   BookmarkOutline,
   ChevronDownOutline,
   CloudDownloadOutline,
+  LanguageOutline,
   SettingsOutline,
   ShareSocialOutline,
 } from "@vicons/ionicons5";
@@ -327,6 +344,7 @@ const activeTab = ref("chapters");
 const chapterQuery = ref("");
 const showExcluded = ref(false);
 const settingsOpen = ref(false);
+const translating = ref(false);
 const checking = ref(false);
 const updating = ref(false);
 const updatePreviewOpen = ref(false);
@@ -341,6 +359,7 @@ const statusLabels: Record<string, string> = {
   pending: "Pendiente",
   processing: "Descargando",
   done: "Descargado",
+  translated: "Traducido",
   failed: "Fallido",
   partial: "Parcial",
   ongoing: "En curso",
@@ -365,6 +384,7 @@ function comicStatusType(status: string): "success" | "info" | "warning" | "erro
 function chapterStatusType(status: string): "default" | "success" | "error" | "warning" {
   switch (status) {
     case "done":
+    case "translated":
       return "success";
     case "failed":
       return "error";
@@ -389,6 +409,8 @@ function jobLabel(job: { operation: string }): string {
       return "Descarga";
     case "check":
       return "Verificación";
+    case "manga-translate":
+      return "Traducir cómic";
     default:
       return job.operation;
   }
@@ -545,6 +567,26 @@ function goToAuthor(author: string) {
 function goToSeries(series: string) {
   if (!series) return;
   void router.push({ path: "/comics", query: { series } });
+}
+
+async function translateComic() {
+  if (!comic.value) return;
+  translating.value = true;
+  try {
+    const eligible = await api.comics.eligibleChapters(comic.value.id);
+    if (!eligible.length) {
+      message.info("No hay capítulos descargados pendientes de traducir.");
+      return;
+    }
+    await api.comics.createJob(comic.value.id, eligible.map((c) => c.id));
+    message.success(`Traducción iniciada para ${eligible.length} capítulo(s)`);
+    activeTab.value = "jobs";
+    jobs.value = (await api.comics.jobs(comic.value.id)) as unknown as ComicJobRow[];
+  } catch (err) {
+    message.error(`Error al traducir: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    translating.value = false;
+  }
 }
 
 async function runUpdateCheck() {

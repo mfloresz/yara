@@ -340,7 +340,25 @@ func deleteComicReadingProgress(s *Server) func(*core.RequestEvent) error {
 	}
 }
 
-// jobs: POST/GET /comics/{id}/jobs — same contract as the novel jobs routes.
+// eligible: GET /comics/{id}/chapters/eligible?operation=manga-translate —
+// chapters that can enter a visual-translation job (downloaded pages, not
+// currently processing). The operation param is accepted for compatibility.
+func (sharedComicChapterHandlers) eligible(s *Server) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		chapters, err := s.Store.ListMangaEligibleComicChapterSummariesAccessible(e.Auth.Id, e.Request.PathValue("id"))
+		if err != nil {
+			return notFoundOrForbidden(e, err)
+		}
+		out := make([]map[string]any, 0, len(chapters))
+		for _, ch := range chapters {
+			out = append(out, comicChapterSummaryRecord(ch))
+		}
+		return v1RespondList(e, http.StatusOK, out, 1, len(out), len(out), false, e.Request.URL.Path)
+	}
+}
+
+// jobs: GET /comics/{id}/jobs — same contract as the novel jobs routes.
+// (Creation lives in router_comic_manga.go: POST /comics/{id}/jobs.)
 func (sharedComicChapterHandlers) jobs(s *Server) func(*core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		q := e.Request.URL.Query()
@@ -418,6 +436,7 @@ func registerV1ComicChapterRoutes(api *pbrouter.RouterGroup[*core.RequestEvent],
 	api.GET("/comics/{id}/chapters/search", sharedComicChapters.search(s))
 	api.GET("/comics/{id}/chapters/excluded", sharedComicChapters.listExcluded(s))
 	api.PATCH("/comics/{id}/chapters/order", sharedComicChapters.reorder(s))
+	api.GET("/comics/{id}/chapters/eligible", sharedComicChapters.eligible(s))
 	api.GET("/comics/{id}/chapters/{chapterId}", sharedComicChapters.get(s))
 	api.GET("/comics/{id}/chapters/{chapterId}/neighbors", sharedComicChapters.neighbors(s))
 	api.GET("/comics/{id}/chapters/{chapterId}/pages", sharedComicChapters.pages(s))

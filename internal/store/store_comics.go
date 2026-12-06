@@ -641,6 +641,12 @@ func (s *Store) UpdateComic(userID, comicID string, patch map[string]any) (*Comi
 			record.Set("tags", jsonString(normalizeComicTagsValue(value), "[]"))
 		case "isPublic":
 			record.Set("is_public", value)
+		case "glossary":
+			record.Set("glossary", jsonString(value, "[]"))
+		case "aiOptions":
+			record.Set("ai_options", jsonString(value, "{}"))
+		case "mangaOptions":
+			record.Set("manga_options", jsonString(value, "{}"))
 		}
 	}
 	if err := s.App.Save(record); err != nil {

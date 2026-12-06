@@ -55,7 +55,7 @@
         <img
           v-for="page in currentChapter.pages"
           :key="page.id"
-          :src="page.url"
+          :src="page.translatedUrl || page.url"
           :alt="`Página ${page.pageOrder} de ${currentChapter.title || currentChapter.chapterOrder}`"
           loading="lazy"
           class="reader-page"

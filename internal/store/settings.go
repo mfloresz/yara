@@ -1,6 +1,9 @@
 package store
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type TranslationDefaults struct {
 	AutoSegment               bool `json:"autoSegment"`
@@ -147,9 +150,9 @@ type Novel struct {
 	LastReadAt              string `json:"lastReadAt,omitempty"`
 	// ReadingStatus is the per-user reading mark derived from the progress
 	// row: "" (no progress), "reading", "paused" or "finished".
-	ReadingStatus           string `json:"readingStatus,omitempty"`
-	CreatedAt               string `json:"createdAt,omitempty"`
-	UpdatedAt               string `json:"updatedAt,omitempty"`
+	ReadingStatus string `json:"readingStatus,omitempty"`
+	CreatedAt     string `json:"createdAt,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
 }
 
 type Chapter struct {
@@ -382,7 +385,7 @@ type ReadingProgress struct {
 	ScrollPercent float64 `json:"scrollPercent,omitempty"`
 	// Status is the reader's explicit mark: "" (implicit reading), "reading",
 	// "paused" or "finished". Position saves flip it to "reading".
-	Status string `json:"status,omitempty"`
+	Status    string `json:"status,omitempty"`
 	CreatedAt string `json:"createdAt,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 }
@@ -540,53 +543,72 @@ var DefaultTranslationDefaults = TranslationDefaults{
 
 // Comic is one comic/manhwa work in the library.
 type Comic struct {
-	ID                   string `json:"id,omitempty"`
-	OwnerID              string `json:"ownerId,omitempty"`
-	SourceLanguage       string `json:"sourceLanguage,omitempty"`
-	TargetLanguage       string `json:"targetLanguage,omitempty"`
-	SourceTitle          string `json:"sourceTitle,omitempty"`
-	SourceAuthor         string `json:"sourceAuthor,omitempty"`
-	SourceDescription    string `json:"sourceDescription,omitempty"`
-	SourceSeries         string `json:"sourceSeries,omitempty"`
-	SourceNumber         string `json:"sourceNumber,omitempty"`
-	TargetTitle          string `json:"targetTitle,omitempty"`
-	TargetAuthor         string `json:"targetAuthor,omitempty"`
-	TargetDescription    string `json:"targetDescription,omitempty"`
-	TargetSeries         string `json:"targetSeries,omitempty"`
-	TargetNumber         string `json:"targetNumber,omitempty"`
-	Notes                string `json:"notes,omitempty"`
-	URL                  string `json:"url,omitempty"`
-	Status               string `json:"status,omitempty"`
-	Tags                 string `json:"tags,omitempty"`
-	CoverPath            string `json:"coverPath,omitempty"`
-	CoverFile            string `json:"coverFile,omitempty"`
-	ThumbnailPath        string `json:"thumbnailPath,omitempty"`
-	ThumbnailFile        string `json:"thumbnailFile,omitempty"`
-	IsPublic             bool   `json:"isPublic,omitempty"`
-	ChapterCount         int    `json:"chapterCount,omitempty"`
-	DownloadedCount      int    `json:"downloadedCount,omitempty"`
+	ID                string `json:"id,omitempty"`
+	OwnerID           string `json:"ownerId,omitempty"`
+	SourceLanguage    string `json:"sourceLanguage,omitempty"`
+	TargetLanguage    string `json:"targetLanguage,omitempty"`
+	SourceTitle       string `json:"sourceTitle,omitempty"`
+	SourceAuthor      string `json:"sourceAuthor,omitempty"`
+	SourceDescription string `json:"sourceDescription,omitempty"`
+	SourceSeries      string `json:"sourceSeries,omitempty"`
+	SourceNumber      string `json:"sourceNumber,omitempty"`
+	TargetTitle       string `json:"targetTitle,omitempty"`
+	TargetAuthor      string `json:"targetAuthor,omitempty"`
+	TargetDescription string `json:"targetDescription,omitempty"`
+	TargetSeries      string `json:"targetSeries,omitempty"`
+	TargetNumber      string `json:"targetNumber,omitempty"`
+	Notes             string `json:"notes,omitempty"`
+	URL               string `json:"url,omitempty"`
+	Status            string `json:"status,omitempty"`
+	Tags              string `json:"tags,omitempty"`
+	CoverPath         string `json:"coverPath,omitempty"`
+	CoverFile         string `json:"coverFile,omitempty"`
+	ThumbnailPath     string `json:"thumbnailPath,omitempty"`
+	ThumbnailFile     string `json:"thumbnailFile,omitempty"`
+	IsPublic          bool   `json:"isPublic,omitempty"`
+	ChapterCount      int    `json:"chapterCount,omitempty"`
+	DownloadedCount   int    `json:"downloadedCount,omitempty"`
+	TranslatedCount   int    `json:"translatedCount,omitempty"`
+	// Glossary is the per-comic translation glossary (JSON array of
+	// {source,target,context,enabled}), mirroring Novel.Glossary. It feeds
+	// the manga block-translation prompt (zh→es terms, names, honorifics).
+	Glossary             string `json:"glossary,omitempty"`
+	AIOptions            string `json:"aiOptions,omitempty"`
+	MangaOptions         string `json:"mangaOptions,omitempty"`
 	MaxChapterOrder      int    `json:"maxChapterOrder,omitempty"`
 	LastCheckedAt        string `json:"lastCheckedAt,omitempty"`
 	LastCheckNewChapters int    `json:"lastCheckNewChapters,omitempty"`
 	LastReadAt           string `json:"lastReadAt,omitempty"`
 	// ReadingStatus mirrors Novel.ReadingStatus for comics: per-user mark
 	// derived from the comic progress row.
-	ReadingStatus        string `json:"readingStatus,omitempty"`
-	CreatedAt            string `json:"createdAt,omitempty"`
-	UpdatedAt            string `json:"updatedAt,omitempty"`
+	ReadingStatus string `json:"readingStatus,omitempty"`
+	CreatedAt     string `json:"createdAt,omitempty"`
+	UpdatedAt     string `json:"updatedAt,omitempty"`
 }
 
-// ComicChapterStatus values. Download-oriented only; the translation
-// lifecycle statuses arrive with the comic translation flow.
+// ComicChapterStatus values. `done` means downloaded; `translated` means
+// every page carries a visual translation; `partial` means incomplete
+// (some pages missing or some pages untranslated).
 const (
 	ComicChapterPending    = "pending"
 	ComicChapterProcessing = "processing"
 	ComicChapterDone       = "done"
+	ComicChapterTranslated = "translated"
 	ComicChapterFailed     = "failed"
-	// ComicChapterPartial is reserved for partially downloaded chapters
-	// (some pages failed); the downloader marks it when pages are missing.
-	ComicChapterPartial = "partial"
+	ComicChapterPartial    = "partial"
 )
+
+// Comic page visual-translation statuses (per page, in comic_pages.manga_status).
+const (
+	ComicPageStatusPending    = "pending"
+	ComicPageStatusProcessing = "processing"
+	ComicPageStatusDone       = "done"
+	ComicPageStatusFailed     = "failed"
+)
+
+// MangaJobOperation is the job operation for visual comic translation:
+// OCR (external processor) + LLM block translation + render.
+const MangaJobOperation = "manga-translate"
 
 // ComicChapter is one chapter of a comic: metadata plus the fact of its pages
 // (page bodies live in ComicPage rows).
@@ -625,27 +647,45 @@ type ComicChapterSummary struct {
 	UpdatedAt    string `json:"updatedAt,omitempty"`
 }
 
-// ComicChapterStats aggregates a comic's chapter download state.
+// ComicChapterStats aggregates a comic's chapter download/translation state.
 type ComicChapterStats struct {
 	TotalChapters      int `json:"totalChapters"`
 	DownloadedChapters int `json:"downloadedChapters"`
+	TranslatedChapters int `json:"translatedChapters"`
 	FailedChapters     int `json:"failedChapters"`
 	MaxChapterOrder    int `json:"maxChapterOrder"`
 }
 
 // ComicPage is one downloaded page image of a comic chapter, in reading order
 // (PageOrder is 1-based). The binary lives on disk as a PocketBase file; the
-// DB row only holds metadata + ordering.
+// DB row only holds metadata + ordering. The manga fields carry the visual
+// translation: cleaned (inpainted) and translated (rendered) variants plus
+// the editable OCR blocks.
 type ComicPage struct {
-	ID        string `json:"id,omitempty"`
-	ChapterID string `json:"chapterId,omitempty"`
-	ComicID   string `json:"comicId,omitempty"`
-	PageOrder int    `json:"pageOrder,omitempty"`
-	SourceURL string `json:"sourceUrl,omitempty"`
-	FileName  string `json:"fileName,omitempty"`
-	URL       string `json:"url,omitempty"`
-	CreatedAt string `json:"createdAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
+	ID            string `json:"id,omitempty"`
+	ChapterID     string `json:"chapterId,omitempty"`
+	ComicID       string `json:"comicId,omitempty"`
+	PageOrder     int    `json:"pageOrder,omitempty"`
+	SourceURL     string `json:"sourceUrl,omitempty"`
+	FileName      string `json:"fileName,omitempty"`
+	URL           string `json:"url,omitempty"`
+	CleanedURL    string `json:"cleanedUrl,omitempty"`
+	TranslatedURL string `json:"translatedUrl,omitempty"`
+	// ThumbnailURL / TranslatedThumbnailURL are server-resized small JPEGs
+	// for page lists (filmstrips): loading full-size pages as thumbnails
+	// makes the browser decode megabytes per thumb.
+	ThumbnailURL           string `json:"thumbnailUrl,omitempty"`
+	TranslatedThumbnailURL string `json:"translatedThumbnailUrl,omitempty"`
+	BlocksJSON             string `json:"blocksJson,omitempty"`
+	MangaStatus            string `json:"mangaStatus,omitempty"`
+	MangaError             string `json:"mangaError,omitempty"`
+	// Excluded pages (covers, credits, ads) never enter manga-translate
+	// jobs and don't block the chapter's translated derivation.
+	Excluded   bool   `json:"excluded,omitempty"`
+	BlockCount int    `json:"blockCount,omitempty"`
+	HasBlocks  bool   `json:"hasBlocks,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
 }
 
 // ComicPageUpload is one image to persist for a chapter. Data is the raw
@@ -666,9 +706,9 @@ type ComicReadingProgress struct {
 	ScrollPercent float64 `json:"scrollPercent,omitempty"`
 	// Status mirrors ReadingProgress.Status: "" implicit reading, "reading",
 	// "paused" or "finished".
-	Status     string `json:"status,omitempty"`
-	CreatedAt  string `json:"createdAt,omitempty"`
-	UpdatedAt  string `json:"updatedAt,omitempty"`
+	Status    string `json:"status,omitempty"`
+	CreatedAt string `json:"createdAt,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 // DownloadComicChapterInfo describes one chapter to download, as produced by
@@ -750,4 +790,91 @@ type ImportUrlComicInput struct {
 type ImportUrlComicResult struct {
 	Comic            Comic
 	ChaptersImported int
+}
+
+// MangaVisualSettings is the per-user configuration of the external visual
+// processor (comic-backend: detect+OCR+inpaint+render). The token is stored
+// encrypted and never returned; only TokenConfigured/TokenUpdatedAt surface.
+type MangaVisualSettings struct {
+	ServerURL       string `json:"serverUrl,omitempty"`
+	TokenConfigured bool   `json:"tokenConfigured,omitempty"`
+	TokenUpdatedAt  string `json:"tokenUpdatedAt,omitempty"`
+	OcrLang         string `json:"ocrLang,omitempty"`
+	HdLimit         int    `json:"hdLimit,omitempty"`
+	ImgFmt          string `json:"imgFmt,omitempty"`
+	FontFamily      string `json:"fontFamily,omitempty"`
+	FontSizeMax     int    `json:"fontSizeMax,omitempty"`
+	FontSizeMin     int    `json:"fontSizeMin,omitempty"`
+	FontColor       string `json:"fontColor,omitempty"`
+	OutlineColor    string `json:"outlineColor,omitempty"`
+	Outline         *bool  `json:"outline,omitempty"`
+}
+
+// ComicMangaOptions is the per-comic override of MangaVisualSettings (JSON in
+// comics.manga_options). Pointer fields distinguish "unset" from zero.
+// server_url/token are deliberately absent: they stay global per user.
+type ComicMangaOptions struct {
+	OcrLang      string `json:"ocrLang,omitempty"`
+	HdLimit      *int   `json:"hdLimit,omitempty"`
+	ImgFmt       string `json:"imgFmt,omitempty"`
+	FontFamily   string `json:"fontFamily,omitempty"`
+	FontSizeMax  *int   `json:"fontSizeMax,omitempty"`
+	FontSizeMin  *int   `json:"fontSizeMin,omitempty"`
+	FontColor    string `json:"fontColor,omitempty"`
+	OutlineColor string `json:"outlineColor,omitempty"`
+	Outline      *bool  `json:"outline,omitempty"`
+}
+
+func DefaultMangaVisualSettings() MangaVisualSettings {
+	t := true
+	return MangaVisualSettings{
+		OcrLang: "latin", HdLimit: 1024, ImgFmt: "webp",
+		FontFamily: "", FontSizeMax: 120, FontSizeMin: 10,
+		FontColor: "#000000", OutlineColor: "#FFFFFF", Outline: &t,
+	}
+}
+
+func NormalizeOcrLang(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "ch", "en", "korean", "latin", "eslav":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return "latin"
+	}
+}
+
+func NormalizeImgFmt(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "jpeg", "webp", "png":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return "webp"
+	}
+}
+
+func OcrLangForSourceLanguage(sourceLang string) string {
+	switch strings.ToLower(strings.TrimSpace(sourceLang)) {
+	case "ja", "japanese", "zh", "zh-cn", "zh-tw", "chinese", "ch":
+		return "ch"
+	case "ko", "korean":
+		return "korean"
+	case "ru", "russian", "eslav":
+		return "eslav"
+	case "en", "english":
+		return "en"
+	default:
+		return "latin"
+	}
+}
+
+func NormalizeMangaServerURL(raw string) string {
+	u := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if u == "" {
+		return ""
+	}
+	lower := strings.ToLower(u)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		u = "https://" + u
+	}
+	return u
 }

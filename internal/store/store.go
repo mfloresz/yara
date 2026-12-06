@@ -24,6 +24,7 @@ const (
 	ComicPagesCollection           = "comic_pages"
 	ComicImagesCollection          = "comic_images"
 	ComicReadingProgressCollection = "comic_reading_progress"
+	MangaSettingsCollection        = "user_manga_settings"
 	JobsCollection                 = "translation_jobs"
 	EpubsCollection                = "epubs"
 	NovelImagesCollection          = "novel_images"
@@ -86,6 +87,9 @@ func (s *Store) EnsureSchema() error {
 		return err
 	}
 	if _, err := s.ensureUserTranslationSettingsCollection(users); err != nil {
+		return err
+	}
+	if _, err := s.ensureMangaSettingsCollection(users); err != nil {
 		return err
 	}
 	novels, err := s.ensureNovelsCollection(users)

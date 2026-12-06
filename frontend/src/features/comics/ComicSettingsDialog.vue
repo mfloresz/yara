@@ -283,6 +283,72 @@
           </div>
         </n-scrollbar>
 
+        <!-- ========== TRADUCCIÓN ========== -->
+        <n-scrollbar v-else-if="activeTab === 'translation'" class="pane-scroll">
+          <div class="pane-pad stack-sm">
+            <div>
+              <label class="lbl">Glosario de traducción</label>
+              <p class="small muted" style="margin: 0.25rem 0 0.5rem">
+                Términos fijos para la traducción visual (nombres, sectas,
+                técnicas, honoríficos). Se inyectan en el prompt de cada
+                bloque — clave en traducciones complejas como chino → español.
+              </p>
+            </div>
+            <div v-for="(entry, i) in draft.glossary" :key="entry.id || i" class="glossary-row">
+              <n-input v-model:value="entry.source" size="small" placeholder="Origen (ej. 林动)" />
+              <n-input v-model:value="entry.target" size="small" placeholder="Destino (ej. Lin Dong)" />
+              <n-input v-model:value="entry.context" size="small" placeholder="Contexto (opcional)" />
+              <n-switch v-model:value="entry.enabled" size="small" aria-label="Término activo" />
+              <n-button size="tiny" quaternary type="error" aria-label="Eliminar término" @click="removeGlossaryEntry(i)">
+                <template #icon><n-icon><TrashOutline /></n-icon></template>
+              </n-button>
+            </div>
+            <div>
+              <n-button size="small" secondary @click="addGlossaryEntry">Añadir término</n-button>
+            </div>
+
+            <n-divider style="margin: 0.5rem 0" />
+            <div class="row-between">
+              <div>
+                <label class="lbl">Procesador visual por cómic</label>
+                <p class="small muted" style="margin: 0.25rem 0 0">Sobrescribe OCR, formato y render solo para este cómic.</p>
+              </div>
+              <n-switch v-model:value="followGlobalManga" aria-label="Seguir configuración global del procesador">
+                <template #checked>Global</template>
+                <template #unchecked>Por cómic</template>
+              </n-switch>
+            </div>
+            <template v-if="!followGlobalManga">
+              <div class="field-grid-3">
+                <div class="form-group">
+                  <label class="lbl" for="manga-ocr-lang">OCR</label>
+                  <n-select id="manga-ocr-lang" v-model:value="mangaDraft.ocrLang" size="small" :options="ocrOptions" />
+                </div>
+                <div class="form-group">
+                  <label class="lbl" for="manga-img-fmt">Formato</label>
+                  <n-select id="manga-img-fmt" v-model:value="mangaDraft.imgFmt" size="small" :options="imgFmtOptions" />
+                </div>
+                <div class="form-group">
+                  <label class="lbl" for="manga-hd-limit">HD limit (px)</label>
+                  <n-input id="manga-hd-limit" v-model:value="mangaHdText" size="small" placeholder="1024" />
+                </div>
+                <div class="form-group span-2">
+                  <label class="lbl" for="manga-font-family">Fuente</label>
+                  <n-input id="manga-font-family" v-model:value="mangaDraft.fontFamily" size="small" placeholder="Vacío = defecto del servidor" />
+                </div>
+                <div class="form-group">
+                  <label class="lbl" for="manga-font-color">Color fuente</label>
+                  <n-input id="manga-font-color" v-model:value="mangaDraft.fontColor" size="small" placeholder="#000000" />
+                </div>
+                <div class="form-group">
+                  <label class="lbl" for="manga-outline-color">Color contorno</label>
+                  <n-input id="manga-outline-color" v-model:value="mangaDraft.outlineColor" size="small" placeholder="#FFFFFF" />
+                </div>
+              </div>
+            </template>
+          </div>
+        </n-scrollbar>
+
         <!-- ========== AVANZADO ========== -->
         <n-scrollbar v-else class="pane-scroll">
           <div class="pane-pad stack-sm">
@@ -373,6 +439,7 @@ import {
   NButton,
   NCollapse,
   NCollapseItem,
+  NDivider,
   NDynamicTags,
   NIcon,
   NInput,
@@ -380,6 +447,7 @@ import {
   NPopconfirm,
   NScrollbar,
   NSelect,
+  NSwitch,
   NTab,
   NTabs,
   NTooltip,
@@ -389,13 +457,14 @@ import {
   ArrowForwardOutline,
   BookOutline,
   DocumentTextOutline,
+  LanguageOutline,
   RefreshOutline,
   SettingsOutline,
   TrashOutline,
 } from "@vicons/ionicons5";
 import { useAppServices } from "@/app/services";
 import { LANGUAGES } from "@/config/languages";
-import { type Comic, type ComicStatus } from "@/domain";
+import { type Comic, type ComicMangaOptions, type ComicStatus, type GlossaryEntry } from "@/domain";
 import { DEFAULT_COVER_URL, onCoverError } from "@/utils/cover";
 import { emitJobChanged } from "@/utils/job-events";
 
@@ -449,6 +518,8 @@ function snapshotOf(value: Comic) {
     targetNumber: value.targetNumber,
     targetDescription: value.targetDescription,
     notes: value.notes,
+    glossary: value.glossary ?? [],
+    mangaOptions: followGlobalManga.value ? {} : value.mangaOptions ?? {},
   });
 }
 
@@ -479,8 +550,43 @@ const statusOptions: Array<{ label: string; value: ComicStatus }> = [
 const tabs = [
   { value: "comic", label: "Ficha", icon: BookOutline },
   { value: "notes", label: "Notas", icon: DocumentTextOutline },
+  { value: "translation", label: "Traducción", icon: LanguageOutline },
   { value: "advanced", label: "Avanzado", icon: SettingsOutline },
 ];
+
+const ocrOptions = [
+  { label: "Chino/Japonés (ch)", value: "ch" },
+  { label: "Inglés (en)", value: "en" },
+  { label: "Coreano (korean)", value: "korean" },
+  { label: "Latino (latin)", value: "latin" },
+  { label: "Eslavo (eslav)", value: "eslav" },
+];
+const imgFmtOptions = [
+  { label: "WebP", value: "webp" },
+  { label: "JPEG", value: "jpeg" },
+  { label: "PNG", value: "png" },
+];
+
+const followGlobalManga = ref(!props.comic.mangaOptions || Object.keys(props.comic.mangaOptions).length === 0);
+const mangaDraft = ref<ComicMangaOptions>(props.comic.mangaOptions ?? {});
+const mangaHdText = computed({
+  get: () => (mangaDraft.value.hdLimit != null ? String(mangaDraft.value.hdLimit) : ""),
+  set: (v: string) => {
+    const n = Number.parseInt(v, 10);
+    mangaDraft.value.hdLimit = Number.isFinite(n) && n > 0 ? n : undefined;
+  },
+});
+
+function addGlossaryEntry() {
+  draft.value.glossary = [
+    ...(draft.value.glossary ?? []),
+    { id: `g-${Date.now()}`, source: "", target: "", enabled: true },
+  ];
+}
+
+function removeGlossaryEntry(index: number) {
+  draft.value.glossary = (draft.value.glossary ?? []).filter((_, i) => i !== index);
+}
 
 const modalStyle = {
   width: "min(1080px, 96vw)",
@@ -500,6 +606,8 @@ const contentStyle = {
 
 function resetDraft() {
   draft.value = cloneComic(props.comic);
+  followGlobalManga.value = !props.comic.mangaOptions || Object.keys(props.comic.mangaOptions).length === 0;
+  mangaDraft.value = props.comic.mangaOptions ?? {};
   activeTab.value = "comic";
   pendingCoverFile = undefined;
   if (localCoverUrl.value) {
@@ -564,6 +672,8 @@ function toPatch(): Partial<Comic> {
     targetNumber: draft.value.targetNumber,
     targetDescription: draft.value.targetDescription,
     notes: draft.value.notes,
+    glossary: (draft.value.glossary ?? []).filter((g: GlossaryEntry) => g.source.trim() && g.target.trim()),
+    mangaOptions: followGlobalManga.value ? {} : mangaDraft.value,
   };
 }
 
@@ -732,6 +842,8 @@ async function onDeleteComic() {
 
 /* Density */
 .stack-sm { display: flex; flex-direction: column; gap: 0.75rem; }
+.glossary-row { display: grid; grid-template-columns: 1fr 1fr 1fr auto auto; gap: 0.4rem; align-items: center; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .stack-xs { display: flex; flex-direction: column; gap: 0.45rem; }
 
 .lbl {

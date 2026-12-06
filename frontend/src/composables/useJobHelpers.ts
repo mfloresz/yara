@@ -41,6 +41,8 @@ export function operationLabel(job: TranslationJob): string {
       return "Refinamiento";
     case "generate-glossary":
       return "Glosario";
+    case "manga-translate":
+      return "Traducir cómic";
     default:
       return "Traducción";
   }

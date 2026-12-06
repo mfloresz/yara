@@ -57,6 +57,10 @@ import type {
   ComicChapterSummary,
   ComicPage,
   ComicReadingProgress,
+  ComicMangaBlock,
+  ComicMangaPageDetail,
+  MangaTestResult,
+  MangaVisualSettings,
 } from "@/domain";
 import {
   normalizePromptSettings,
@@ -893,6 +897,9 @@ export function createApiClient(defaultsRef: Ref<ServerDefaults | null>) {
         );
         return Array.isArray(result.data?.jobs) ? result.data.jobs : [];
       },
+      async get(jobId: string): Promise<TranslationJob> {
+        return http.get<TranslationJob>(`/api/v1/jobs/${jobId}`);
+      },
       async update(jobId: string, patch: Partial<TranslationJob>): Promise<TranslationJob> {
         // v1 split PATCH /jobs/{jobId} into two explicit sub-routes: cancel
         // and retry. Any other status is a no-op; we just refetch the job.
@@ -1175,6 +1182,61 @@ export function createApiClient(defaultsRef: Ref<ServerDefaults | null>) {
       ): Promise<TranslationJob[]> {
         const query = buildQuery({ failed: params.failed ? "true" : undefined });
         return http.get(`/api/v1/comics/${comicId}/jobs${query}`);
+      },
+      async createJob(
+        comicId: string,
+        chapterIds: string[],
+        options: { operation?: string; provider?: string; model?: string; force?: boolean; pageIds?: string[] } = {},
+      ): Promise<TranslationJob> {
+        return http.post<TranslationJob>(`/api/v1/comics/${comicId}/jobs`, {
+          chapterIds,
+          operation: options.operation ?? "manga-translate",
+          options: {
+            provider: options.provider,
+            model: options.model,
+            force: options.force ?? false,
+            ...(options.pageIds?.length ? { pageIds: options.pageIds } : {}),
+          },
+        });
+      },
+      async eligibleChapters(comicId: string): Promise<ComicChapterSummary[]> {
+        return http.get(`/api/v1/comics/${comicId}/chapters/eligible?operation=manga-translate`);
+      },
+      manga: {
+        async get(comicId: string, chapterId: string, pageId: string): Promise<ComicMangaPageDetail> {
+          return http.get<ComicMangaPageDetail>(
+            `/api/v1/comics/${comicId}/chapters/${chapterId}/pages/${pageId}/manga`,
+          );
+        },
+        async updateTranslation(comicId: string, chapterId: string, pageId: string, blocks: ComicMangaBlock[]): Promise<ComicMangaPageDetail> {
+          return http.put<ComicMangaPageDetail>(
+            `/api/v1/comics/${comicId}/chapters/${chapterId}/pages/${pageId}/translation`,
+            { blocks },
+          );
+        },
+        async setExcluded(comicId: string, chapterId: string, pageId: string, excluded: boolean): Promise<ComicPage> {
+          return http.put<ComicPage>(
+            `/api/v1/comics/${comicId}/chapters/${chapterId}/pages/${pageId}/excluded`,
+            { excluded },
+          );
+        },
+      },
+    },
+    mangaSettings: {
+      async get(): Promise<MangaVisualSettings> {
+        return http.get<MangaVisualSettings>("/api/v1/manga-settings");
+      },
+      async update(payload: MangaVisualSettings): Promise<MangaVisualSettings> {
+        return http.put<MangaVisualSettings>("/api/v1/manga-settings", payload);
+      },
+      async saveToken(token: string): Promise<MangaVisualSettings> {
+        return http.put<MangaVisualSettings>("/api/v1/manga-settings/token", { token });
+      },
+      async deleteToken(): Promise<void> {
+        await http.delete<void>("/api/v1/manga-settings/token");
+      },
+      async test(): Promise<MangaTestResult> {
+        return http.post<MangaTestResult>("/api/v1/manga-settings/test", {});
       },
     },
     readingProgress: {
