@@ -39,6 +39,9 @@ func (s *Store) CreateJob(userID string, job *Job) error {
 	record.Set("chapter_ids", defaultString(job.ChapterIDs, "[]"))
 	record.Set("options_json", defaultString(job.OptionsJSON, "{}"))
 	record.Set("error_message", job.ErrorMessage)
+	record.Set("error_code", job.ErrorCode)
+	record.Set("error_phase", job.ErrorPhase)
+	record.Set("failures_json", job.FailuresJSON)
 	record.Set("total_chapters", job.TotalChapters)
 	record.Set("completed_chapters", job.CompletedChapters)
 	record.Set("failed_chapters", job.FailedChapters)
@@ -97,7 +100,9 @@ func (s *Store) ListJobs(userID, novelID string, failedOnly bool) ([]Job, error)
 	}
 	filter := "owner = {:owner} && novel = {:novel}"
 	if failedOnly {
-		filter += " && (status = 'failed' || failed_chapters > 0)"
+		// Cancelled jobs are a user decision, not errors: never surface them
+		// in the failure history even if some chapters failed before the cancel.
+		filter += " && (status = 'failed' || (failed_chapters > 0 && status != 'cancelled'))"
 	}
 	records, err := s.App.FindRecordsByFilter(JobsCollection, filter, "-created", 200, 0, dbx.Params{"owner": userID, "novel": novelID})
 	if err != nil {
@@ -117,21 +122,60 @@ func (s *Store) ListActiveJobs(userID string) ([]Job, error) {
 	}
 	out := make([]Job, 0, len(records))
 	for _, record := range records {
-		job := jobFromRecord(record)
+		out = append(out, jobFromRecord(record))
+	}
+	return s.resolveJobTitles(out), nil
+}
+
+// ListAttentionJobs returns the failed jobs that stay visible until the user
+// (or an agent) deletes them: the jobs drawer shows them as a failure signal
+// linking to the novel/comic detail, where the full error detail lives.
+// Cancelled jobs are excluded — cancelling is a user decision, not an error.
+func (s *Store) ListAttentionJobs(userID string) ([]Job, error) {
+	records, err := s.App.FindRecordsByFilter(JobsCollection, "owner = {:owner} && status = 'failed'", "-created", 200, 0, dbx.Params{"owner": userID})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Job, 0, len(records))
+	for _, record := range records {
+		out = append(out, jobFromRecord(record))
+	}
+	return s.resolveJobTitles(out), nil
+}
+
+// resolveJobTitles fills NovelTitle/ComicTitle from the target record so list
+// projections (active drawer, attention list) can label a job without N+1
+// queries in the handler.
+func (s *Store) resolveJobTitles(jobs []Job) []Job {
+	for i := range jobs {
+		job := &jobs[i]
 		if job.ComicID != "" {
 			comic, _ := s.App.FindRecordById(ComicsCollection, job.ComicID)
 			if comic != nil {
 				job.ComicTitle = defaultString(comic.GetString("target_title"), comic.GetString("source_title"))
 			}
-		} else {
+		} else if job.NovelID != "" {
 			novel, _ := s.App.FindRecordById(NovelsCollection, job.NovelID)
 			if novel != nil {
 				job.NovelTitle = defaultString(novel.GetString("target_title"), novel.GetString("source_title"))
 			}
 		}
-		out = append(out, job)
 	}
-	return out, nil
+	return jobs
+}
+
+// DeleteJob hard-deletes one owned job row. Callers enforce the terminal-only
+// policy (pending/running jobs must be cancelled first); the owner check here
+// keeps a foreign id indistinguishable from a missing one.
+func (s *Store) DeleteJob(userID, jobID string) error {
+	record, err := s.App.FindRecordById(JobsCollection, jobID)
+	if err != nil {
+		return ErrNotFound
+	}
+	if record.GetString("owner") != userID {
+		return ErrForbidden
+	}
+	return s.App.Delete(record)
 }
 
 // ListActiveTranslationJobs returns pending or running translate/refine jobs
@@ -230,7 +274,7 @@ func (s *Store) UpdateJob(jobID string, patch map[string]any) error {
 	columns := 0
 	for key, value := range patch {
 		switch key {
-		case "status", "operation", "provider", "model", "errorMessage",
+		case "status", "operation", "provider", "model", "errorMessage", "errorCode", "errorPhase", "failuresJson", "optionsJson",
 			"autoSegmentEnabled", "autoSegmentActive", "autoSegmentChapterId", "autoSegmentChapterTitle",
 			"completedChapters", "failedChapters", "totalChapters",
 			"autoSegmentCount", "autoSegmentCurrentIndex", "autoSegmentCompletedCount":
@@ -274,7 +318,7 @@ func (s *Store) UpdateJobForUser(userID, jobID string, patch map[string]any) err
 	}
 	for key, value := range patch {
 		switch key {
-		case "status", "operation", "provider", "model", "errorMessage",
+		case "status", "operation", "provider", "model", "errorMessage", "errorCode", "errorPhase", "failuresJson", "optionsJson",
 			"autoSegmentEnabled", "autoSegmentActive", "autoSegmentChapterId", "autoSegmentChapterTitle":
 			record.Set(camelToSnake(key), value)
 		case "completedChapters", "failedChapters", "totalChapters", "autoSegmentCount", "autoSegmentCurrentIndex", "autoSegmentCompletedCount":
@@ -358,7 +402,7 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 		where += " AND j.status IN ('pending', 'running')"
 	}
 	if failedOnly {
-		where += " AND (j.status = 'failed' OR j.failed_chapters > 0)"
+		where += " AND (j.status = 'failed' OR (j.failed_chapters > 0 AND j.status != 'cancelled'))"
 	}
 	rows := []struct {
 		ID                string `db:"id"`
@@ -371,12 +415,14 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 		CompletedChapters int    `db:"completed_chapters"`
 		FailedChapters    int    `db:"failed_chapters"`
 		ErrorMessage      string `db:"error_message"`
+		ErrorCode         string `db:"error_code"`
+		ErrorPhase        string `db:"error_phase"`
 		Created           string `db:"created"`
 		Updated           string `db:"updated"`
 		NovelTitle        string `db:"novel_title"`
 	}{}
 	err := s.App.DB().NewQuery(
-		"SELECT j.id, j.novel, j.operation, j.status, j.provider, j.model, j.total_chapters, j.completed_chapters, j.failed_chapters, j.error_message, j.created, j.updated," +
+		"SELECT j.id, j.novel, j.operation, j.status, j.provider, j.model, j.total_chapters, j.completed_chapters, j.failed_chapters, j.error_message, j.error_code, j.error_phase, j.created, j.updated," +
 			" COALESCE(NULLIF(n.target_title, ''), n.source_title) AS novel_title" +
 			" FROM " + JobsCollection + " j LEFT JOIN " + NovelsCollection + " n ON n.id = j.novel" +
 			" WHERE " + where + " ORDER BY j.created DESC LIMIT {:limit}",
@@ -398,6 +444,8 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 			CompletedChapters: row.CompletedChapters,
 			FailedChapters:    row.FailedChapters,
 			ErrorMessage:      row.ErrorMessage,
+			ErrorCode:         row.ErrorCode,
+			ErrorPhase:        row.ErrorPhase,
 			CreatedAt:         asDateTimeString(row.Created),
 			UpdatedAt:         asDateTimeString(row.Updated),
 		})
@@ -412,7 +460,7 @@ func (s *Store) ListComicJobs(userID, comicID string, failedOnly bool) ([]Job, e
 	}
 	filter := "owner = {:owner} && comic = {:comic}"
 	if failedOnly {
-		filter += " && (status = 'failed' || failed_chapters > 0)"
+		filter += " && (status = 'failed' || (failed_chapters > 0 && status != 'cancelled'))"
 	}
 	records, err := s.App.FindRecordsByFilter(JobsCollection, filter, "-created", 200, 0, dbx.Params{"owner": userID, "comic": comicID})
 	if err != nil {

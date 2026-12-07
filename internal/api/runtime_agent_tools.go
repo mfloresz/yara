@@ -178,6 +178,8 @@ func agentJobOverview(j store.JobOverview) map[string]any {
 		"completedChapters": j.CompletedChapters,
 		"failedChapters":    j.FailedChapters,
 		"errorMessage":      truncateAgentRunes(j.ErrorMessage, agentJobErrorMaxChars),
+		"errorCode":         j.ErrorCode,
+		"errorPhase":        j.ErrorPhase,
 		"createdAt":         j.CreatedAt,
 	}
 }
@@ -209,7 +211,7 @@ func (s *Server) agentToolGetNovelJobs(userID string) ai.AgentTool {
   "type": "object",
   "properties": {
     "novelId": {"type": "string", "description": "Novel id."},
-    "failedOnly": {"type": "boolean", "description": "Only jobs that failed or have failed chapters."},
+    "failedOnly": {"type": "boolean", "description": "Only failed jobs (cancelled jobs are user decisions, not failures)."},
     "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Max jobs (default 10)."}
   },
   "required": ["novelId"]
@@ -472,6 +474,40 @@ func (s *Server) agentToolRetryJob(userID string) ai.AgentTool {
 				return "", fmt.Errorf("the job queue is full; try again in a few minutes")
 			}
 			return marshalToolResult(map[string]any{"ok": true, "jobId": jobID, "status": "pending"})
+		},
+	}
+}
+
+func (s *Server) agentToolDeleteJob(userID string) ai.AgentTool {
+	return ai.AgentTool{
+		Name:        "delete_job",
+		Description: "Permanently delete one of the user's OWN finished jobs by id (failed jobs stay listed until deleted). Refused while the job is still pending or running — cancel it first. Deletion is hard: the record and its error detail are gone, so confirm with the user before deleting a failure they may want to inspect.",
+		InputSchema: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "jobId": {"type": "string", "description": "Job id."}
+  },
+  "required": ["jobId"]
+}`),
+		Execute: func(_ context.Context, args json.RawMessage) (string, error) {
+			var a struct {
+				JobID string `json:"jobId"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.JobID) == "" {
+				return "", fmt.Errorf("invalid jobId")
+			}
+			jobID := strings.TrimSpace(a.JobID)
+			job, err := s.Store.GetOwnedJob(userID, jobID)
+			if err != nil {
+				return "", fmt.Errorf("job not found")
+			}
+			if job.Status == "pending" || job.Status == "running" {
+				return "", fmt.Errorf("job is still active; cancel it before deleting")
+			}
+			if err := s.Store.DeleteJob(userID, jobID); err != nil {
+				return "", err
+			}
+			return marshalToolResult(map[string]any{"ok": true, "jobId": jobID, "deleted": true})
 		},
 	}
 }

@@ -40,9 +40,14 @@ func (s *Server) processJob(jobID string) error {
 	}
 	plan, err := s.buildJobRunPlan(job)
 	if err != nil {
+		s.failJob(job.ID, err, "dispatch")
 		return err
 	}
-	return s.runJob(plan)
+	if err := s.runJob(plan); err != nil {
+		s.failJob(job.ID, err, "")
+		return err
+	}
+	return nil
 }
 
 // runJob executes one dispatched job with the configuration resolved at
@@ -247,17 +252,17 @@ func (s *Server) runTranslateRefineJob(runCtx context.Context, job *store.Job, p
 		slog.Error("recalculate novel stats at job end", "jobId", jobID, "error", err)
 	}
 
-	completed, failed, lastErr, _ := jc.snapshotProgress()
+	completed, failed, lastErrMsg, lastErr, _ := jc.snapshotProgress()
 	finalStatus := "done"
 	finalError := ""
 	if wasCancelled {
 		finalStatus = "cancelled"
 	} else if failed > 0 {
 		finalStatus = "failed"
-		finalError = lastErr
+		finalError = lastErrMsg
 	}
 
-	return s.Store.UpdateJob(jobID, map[string]interface{}{
+	finalPatch := map[string]interface{}{
 		"status":                    finalStatus,
 		"completedChapters":         completed,
 		"failedChapters":            failed,
@@ -267,7 +272,32 @@ func (s *Server) runTranslateRefineJob(runCtx context.Context, job *store.Job, p
 		"autoSegmentCompletedCount": 0,
 		"autoSegmentChapterId":      "",
 		"autoSegmentChapterTitle":   "",
-	})
+	}
+	if finalStatus == "failed" {
+		if code := jobErrorCode(lastErr); code != "" {
+			finalPatch["errorCode"] = code
+		}
+		finalPatch["errorPhase"] = job.Operation
+	}
+	return s.Store.UpdateJob(jobID, finalPatch)
+}
+
+// maxJobFailures bounds the per-chapter failure detail persisted on a job
+// row (failures_json). The failedChapters counter always carries the exact
+// total; the list is the first N examples with their error text.
+// ponytail: fixed cap, no pagination — a job failing hundreds of chapters
+// needs the first few reasons, not an exhaustive log; raise the cap if
+// agents ever need the tail.
+const maxJobFailures = 50
+
+// jobFailure is one chapter-level failure inside a download job, persisted
+// on the job row because a chapter that fails to download never gets a
+// chapter row to hang its error from (unlike translate failures).
+type jobFailure struct {
+	ChapterOrder int    `json:"chapterOrder,omitempty"`
+	Title        string `json:"title,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Error        string `json:"error"`
 }
 
 type downloadJobOptions struct {
@@ -308,12 +338,15 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 		}
 	}
 	if len(opts.Chapters) == 0 {
-		// Nothing was fetched, so there is no request to space out: the job
-		// ends here rather than holding the origin keys for a pointless wait.
-		if ue := s.Store.UpdateJob(job.ID, map[string]interface{}{"status": "done"}); ue != nil {
+		// Every creator guards against empty chapter lists, so an empty
+		// download job means its plan never completed (e.g. an update job
+		// orphaned by a crash between creation and planning). Fail it
+		// instead of reporting a silent success.
+		msg := "download job has no chapters (its plan never completed)"
+		if ue := s.Store.UpdateJob(job.ID, map[string]interface{}{"status": "failed", "errorMessage": msg, "errorPhase": "download"}); ue != nil {
 			slog.Error("update job status on no chapters", "jobId", job.ID, "error", ue)
 		}
-		return nil
+		return fmt.Errorf("%s", msg)
 	}
 	if err := s.Store.UpdateJob(job.ID, map[string]interface{}{
 		"status":                  "running",
@@ -344,6 +377,17 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 
 	completed := 0
 	failed := 0
+	var failures []jobFailure
+	var firstErr error
+	recordFailure := func(order int, title, url string, err error) {
+		failed++
+		if firstErr == nil {
+			firstErr = err
+		}
+		if len(failures) < maxJobFailures {
+			failures = append(failures, jobFailure{ChapterOrder: order, Title: title, URL: url, Error: err.Error()})
+		}
+	}
 	// Last line of defense for jobs enqueued before the multi-part planning
 	// fix (or any planner that emits duplicate orders): seed claimed orders
 	// from what is already stored so a repeated site number never hits the
@@ -388,7 +432,7 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				break
 			}
-			failed++
+			recordFailure(chInfo.Order, chInfo.Title, chInfo.URL, downloadErr)
 			slog.Error("failed to download chapter", "jobId", job.ID, "chapter", chInfo.Title, "error", downloadErr)
 			if ue := s.Store.UpdateJobProgressFast(job.ID, map[string]interface{}{
 				"completedChapters": completed,
@@ -399,7 +443,7 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 			continue
 		}
 		if strings.TrimSpace(markdown) == "" {
-			failed++
+			recordFailure(chInfo.Order, chInfo.Title, chInfo.URL, fmt.Errorf("empty download result"))
 			slog.Warn("empty download result", "jobId", job.ID, "chapter", chInfo.Title)
 			if ue := s.Store.UpdateJobProgressFast(job.ID, map[string]interface{}{
 				"completedChapters": completed,
@@ -447,7 +491,7 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 			// existing translation/refinement are preserved because the
 			// upsert only overwrites non-empty fields.
 			if chInfo.ChapterID == "" {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, fmt.Errorf("re-download chapter without id"))
 				slog.Error("re-download chapter without id", "jobId", job.ID, "chapter", chTitle)
 			} else if _, err := s.Store.UpsertChapterWithoutStats(job.OwnerID, job.NovelID, &store.Chapter{
 				ID:              chInfo.ChapterID,
@@ -455,7 +499,7 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 				SourceKey:       chInfo.SourceKey,
 				OriginalContent: markdown,
 			}); err != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, err)
 				slog.Error("failed to save re-downloaded chapter", "jobId", job.ID, "chapter", chTitle, "error", err)
 			} else {
 				completed++
@@ -467,7 +511,7 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 			OriginalContent: markdown,
 			Status:          "pending",
 		}); err != nil {
-			failed++
+			recordFailure(chOrder, chTitle, chInfo.URL, err)
 			slog.Error("failed to save chapter", "jobId", job.ID, "chapter", chTitle, "error", err)
 		} else {
 			completed++
@@ -505,11 +549,24 @@ func (s *Server) processDownloadJob(ctx context.Context, job *store.Job) error {
 			slog.Warn("clear pending new chapters after download", "jobId", job.ID, "novelId", job.NovelID, "error", err)
 		}
 	}
-	if err := s.Store.UpdateJob(job.ID, map[string]interface{}{
+	patch := map[string]interface{}{
 		"status":            status,
 		"completedChapters": completed,
 		"failedChapters":    failed,
-	}); err != nil {
+	}
+	if failed > 0 {
+		patch["errorMessage"] = fmt.Sprintf("%d of %d chapters failed to download", failed, len(opts.Chapters))
+		if code := jobErrorCode(firstErr); code != "" {
+			patch["errorCode"] = code
+		}
+		patch["errorPhase"] = "download"
+		if len(failures) > 0 {
+			if failuresJSON, err := json.Marshal(failures); err == nil {
+				patch["failuresJson"] = string(failuresJSON)
+			}
+		}
+	}
+	if err := s.Store.UpdateJob(job.ID, patch); err != nil {
 		return err
 	}
 

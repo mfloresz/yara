@@ -307,9 +307,16 @@ func jobRecord(j store.Job) map[string]any {
 			chapterIDs = []string{}
 		}
 	}
+	failures := []any{}
+	if trimmed := strings.TrimSpace(j.FailuresJSON); trimmed != "" {
+		if err := json.Unmarshal([]byte(trimmed), &failures); err != nil {
+			failures = []any{}
+		}
+	}
 	return map[string]any{
 		"id":                        j.ID,
 		"novelId":                   j.NovelID,
+		"comicId":                   j.ComicID,
 		"status":                    j.Status,
 		"operation":                 j.Operation,
 		"provider":                  j.Provider,
@@ -318,9 +325,13 @@ func jobRecord(j store.Job) map[string]any {
 		"completedChapters":         j.CompletedChapters,
 		"failedChapters":            j.FailedChapters,
 		"errorMessage":              j.ErrorMessage,
+		"errorCode":                 j.ErrorCode,
+		"errorPhase":                j.ErrorPhase,
+		"failures":                  failures,
 		"createdAt":                 j.CreatedAt,
 		"updatedAt":                 j.UpdatedAt,
 		"novelTitle":                j.NovelTitle,
+		"comicTitle":                j.ComicTitle,
 		"chapterIds":                chapterIDs,
 		"autoSegmentEnabled":        j.AutoSegmentEnabled,
 		"autoSegmentActive":         j.AutoSegmentActive,

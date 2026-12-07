@@ -2,11 +2,11 @@
   <n-drawer :show="visible" :width="drawerWidth" placement="right" @update:show="$emit('update:visible', $event)">
     <n-drawer-content closable>
       <template #header>
-        <span class="jobs-header">Trabajos activos</span>
+        <span class="jobs-header">Trabajos</span>
       </template>
 
       <div class="stack-md">
-        <div v-if="jobs.length === 0 && !loading" class="jobs-empty">
+        <div v-if="jobs.length === 0 && attention.length === 0 && !loading" class="jobs-empty">
           <n-icon :size="40" style="color: var(--text-tertiary)"><CheckmarkCircleOutline /></n-icon>
           <div>
             <h3 class="jobs-empty-title">Sin trabajos activos</h3>
@@ -14,7 +14,7 @@
           </div>
         </div>
 
-        <template v-else-if="jobs.length === 0 && loading">
+        <template v-else-if="jobs.length === 0 && attention.length === 0 && loading">
           <div v-for="n in 3" :key="n" class="job-skeleton" aria-hidden="true">
             <div class="job-skeleton-line job-skeleton-line--lg"></div>
             <div class="job-skeleton-line job-skeleton-line--sm"></div>
@@ -100,6 +100,36 @@
             </div>
           </div>
         </n-card>
+
+        <template v-if="attention.length > 0">
+          <div class="small muted jobs-attention-title">Fallidos</div>
+          <n-card v-for="job in attention" :key="job.id" size="small">
+            <div class="stack-md">
+              <div class="row-between" style="align-items: flex-start">
+                <div style="min-width: 0; flex: 1">
+                  <n-button
+                    text
+                    tag="a"
+                    class="job-title"
+                    @click="openJob(job)"
+                  >
+                    <n-ellipsis :line-clamp="1">
+                      {{ job.comicId ? job.comicTitle || job.comicId : job.novelTitle || job.novelId }}
+                    </n-ellipsis>
+                  </n-button>
+                  <div class="small muted" style="margin-top: 0.2rem">
+                    {{ operationLabel(job) }} · {{ formatDate(job.createdAt) }}
+                  </div>
+                </div>
+                <n-tag type="error" size="small" round>Falló</n-tag>
+              </div>
+              <div v-if="job.errorMessage" class="small muted job-error-summary">
+                {{ job.errorMessage }}
+              </div>
+              <div class="small muted">Detalle y acciones en la ficha.</div>
+            </div>
+          </n-card>
+        </template>
       </div>
     </n-drawer-content>
   </n-drawer>
@@ -142,7 +172,7 @@ import type { TranslationJob } from "@/domain";
 
 const router = useRouter();
 const visible = defineModel<boolean>("visible", { required: true });
-const { jobs, loading, cancelJob } = useActiveJobs({ enabled: visible });
+const { jobs, attention, loading, cancelJob } = useActiveJobs({ enabled: visible });
 const cancellingId = ref<string | null>(null);
 
 const windowWidth = ref(typeof window !== "undefined" ? window.innerWidth : 1024);
@@ -157,6 +187,19 @@ const drawerWidth = computed(() => (windowWidth.value <= 480 ? "100%" : 420));
 function openNovel(job: TranslationJob) {
   visible.value = false;
   void router.push(`/novels/${job.novelId}`);
+}
+
+function openJob(job: TranslationJob) {
+  visible.value = false;
+  void router.push(
+    job.comicId ? `/comics/${job.comicId}?tab=jobs` : `/novels/${job.novelId}?tab=jobs`,
+  );
+}
+
+function formatDate(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
 async function cancel(job: TranslationJob) {
@@ -212,6 +255,17 @@ async function cancel(job: TranslationJob) {
 
 .failed-chapters {
   color: var(--danger);
+}
+
+.job-error-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.jobs-attention-title {
+  font-weight: 600;
 }
 
 .job-error {

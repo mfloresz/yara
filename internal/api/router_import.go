@@ -826,6 +826,36 @@ type novelUpdateResult struct {
 // keeps its own status mapping.
 func (s *Server) updateNovelFromSource(ctx context.Context, userID string, novel *store.Novel, startChapter, endChapter int) (*novelUpdateResult, error) {
 	novelID := novel.ID
+	// The job row is created before the (synchronous) plan so a plan failure
+	// — TOC fetch, parser, backfill — is recorded on the job instead of
+	// vanishing into the HTTP error. The slot lock is held until the job is
+	// enqueued or settled (defer below); afterwards the pending/running row
+	// itself blocks rival admissions via HasActiveJobsForNovel.
+	unlock, err := s.acquireNovelJobSlot(novelID)
+	if err != nil {
+		return nil, err // errNovelBusy — both callers map it
+	}
+	defer unlock()
+	planOptionsJSON, _ := json.Marshal(map[string]any{
+		"url":          novel.URL,
+		"startChapter": startChapter,
+		"endChapter":   endChapter,
+	})
+	job := &store.Job{
+		NovelID:       novelID,
+		Status:        "pending",
+		Operation:     "download",
+		ChapterIDs:    "[]",
+		OptionsJSON:   string(planOptionsJSON),
+		TotalChapters: 0,
+	}
+	if err := s.Store.CreateJob(userID, job); err != nil {
+		return nil, newImportStoreError("failed to create download job", err)
+	}
+	failPlan := func(err error) (*novelUpdateResult, error) {
+		s.failJob(job.ID, err, "plan")
+		return nil, err
+	}
 	cacheKey := userID + ":" + novelID
 	s.previewCacheMu.RLock()
 	cached, found := s.previewCache[cacheKey]
@@ -840,25 +870,25 @@ func (s *Server) updateNovelFromSource(ctx context.Context, userID string, novel
 	} else {
 		snapshot, err := s.fetchSourceSnapshot(ctx, userID, novel.URL)
 		if err != nil {
-			return nil, err
+			return failPlan(err)
 		}
 		chapters = snapshot.Chapters
 	}
 	existingOrders, err := s.Store.GetExistingChapterOrders(userID, novelID)
 	if err != nil {
-		return nil, newImportStoreError("failed to get existing chapter orders", err)
+		return failPlan(newImportStoreError("failed to get existing chapter orders", err))
 	}
 	existingTitles, err := s.Store.GetExistingChapterURLs(userID, novelID)
 	if err != nil {
-		return nil, newImportStoreError("failed to check existing chapters", err)
+		return failPlan(newImportStoreError("failed to check existing chapters", err))
 	}
 	existingKeys, err := s.Store.GetExistingChapterKeys(userID, novelID)
 	if err != nil {
-		return nil, newImportStoreError("failed to get existing chapter keys", err)
+		return failPlan(newImportStoreError("failed to get existing chapter keys", err))
 	}
 	forceLegacy, err := s.backfillLegacySourceKeys(userID, novelID, chapters, existingKeys)
 	if err != nil {
-		return nil, newImportStoreError("failed to backfill source keys", err)
+		return failPlan(newImportStoreError("failed to backfill source keys", err))
 	}
 	// The new/missing diff is shared with checkPreview; this flow only
 	// applies the requested order range on top of it.
@@ -879,6 +909,15 @@ func (s *Server) updateNovelFromSource(ctx context.Context, userID string, novel
 	}
 	result := &novelUpdateResult{TotalChapters: len(chapters)}
 	if len(sourceToDownload) == 0 {
+		// Nothing new: the placeholder job has served its purpose — remove it
+		// so an up-to-date novel leaves no job noise behind.
+		if err := s.Store.DeleteJob(userID, job.ID); err != nil {
+			slog.Warn("delete placeholder update job", "jobId", job.ID, "error", err)
+			// Fallback: settle it so it cannot sit pending forever.
+			if ue := s.Store.UpdateJob(job.ID, map[string]any{"status": "done"}); ue != nil {
+				slog.Error("settle placeholder update job after delete failure", "jobId", job.ID, "error", ue)
+			}
+		}
 		return result, nil
 	}
 	downloadChapters := make([]store.DownloadChapterInfo, 0, len(sourceToDownload))
@@ -912,23 +951,14 @@ func (s *Server) updateNovelFromSource(ctx context.Context, userID string, novel
 		"targetLanguage": novel.TargetLanguage,
 	})
 	// Two simultaneous updates of the same novel are rejected (one job per
-	// novel policy); the lock is held until the job is created and
-	// enqueued so a racing request cannot slip past the active-jobs check.
-	unlock, err := s.acquireNovelJobSlot(novelID)
-	if err != nil {
-		return nil, err // errNovelBusy — both callers map it
-	}
-	defer unlock()
-	job := &store.Job{
-		NovelID:       novelID,
-		Status:        "pending",
-		Operation:     "download",
-		ChapterIDs:    "[]",
-		OptionsJSON:   string(optionsJSON),
-		TotalChapters: len(downloadChapters),
-	}
-	if err := s.Store.CreateJob(userID, job); err != nil {
-		return nil, newImportStoreError("failed to create download job", err)
+	// novel policy): the slot acquired above is held until the planned
+	// options are attached and the job enqueued, so a racing request cannot
+	// slip past the active-jobs check.
+	if err := s.Store.UpdateJobForUser(userID, job.ID, map[string]any{
+		"optionsJson":   string(optionsJSON),
+		"totalChapters": len(downloadChapters),
+	}); err != nil {
+		return failPlan(newImportStoreError("failed to plan download job", err))
 	}
 	if !s.enqueueJob(job.ID) {
 		return nil, errImportQueueFull

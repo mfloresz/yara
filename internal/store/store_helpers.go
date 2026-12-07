@@ -227,6 +227,14 @@ func camelToSnake(key string) string {
 	switch key {
 	case "errorMessage":
 		return "error_message"
+	case "errorCode":
+		return "error_code"
+	case "errorPhase":
+		return "error_phase"
+	case "failuresJson":
+		return "failures_json"
+	case "optionsJson":
+		return "options_json"
 	case "completedChapters":
 		return "completed_chapters"
 	case "failedChapters":

@@ -23,6 +23,18 @@
           <div class="row-wrap">
             <n-tag :type="jobTagType(job.status)" size="small" round>{{ jobStatusLabel(job) }}</n-tag>
             <n-button v-if="job.status === 'running' || job.status === 'pending'" size="small" type="error" secondary @click="emit('cancel-job', job.id)">Cancelar</n-button>
+            <n-button
+              v-if="job.status === 'failed' || job.status === 'done' || job.status === 'cancelled'"
+              size="small"
+              type="error"
+              secondary
+              @click="emit('delete-job', job.id)"
+            >
+              <template #icon>
+                <n-icon><TrashOutline /></n-icon>
+              </template>
+              Eliminar
+            </n-button>
           </div>
         </div>
         <template v-if="jobShowsChapterProgress(job)">
@@ -38,6 +50,14 @@
             <span class="mono small" style="white-space: pre-wrap; word-break: break-word">{{ job.errorMessage }}</span>
           </div>
         </n-alert>
+        <div v-if="job.failures && job.failures.length > 0" class="stack-sm">
+          <strong class="small">Fallos por capítulo ({{ job.failures.length }})</strong>
+          <div v-for="(failure, index) in job.failures" :key="index" class="small">
+            <span class="mono muted">#{{ failure.chapterOrder ?? "?" }}</span>
+            <span v-if="failure.title"> {{ failure.title }} — </span>
+            <span class="mono job-failure-error">{{ failure.error }}</span>
+          </div>
+        </div>
         <div v-if="failedChapters(job).length > 0" class="job-failed-chapters">
           <button type="button" class="row-between row-between-button" :aria-expanded="expandedJobId === job.id" @click="toggleJobFailedChapters(job.id)">
             <div class="row-wrap">
@@ -77,7 +97,7 @@
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { NAlert, NButton, NCard, NIcon, NProgress, NTag } from "naive-ui";
-import { ChevronDownOutline, ChevronForwardOutline, TimeOutline } from "@vicons/ionicons5";
+import { ChevronDownOutline, ChevronForwardOutline, TimeOutline, TrashOutline } from "@vicons/ionicons5";
 import type { ChapterSummary } from "@/api/types";
 import { chapterPosition } from "@/domain";
 import type { TranslationJob } from "@/domain";
@@ -99,6 +119,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "cancel-job", jobId: string): void;
+  (e: "delete-job", jobId: string): void;
 }>();
 
 const router = useRouter();
@@ -122,6 +143,11 @@ function formatDate(value: string) {
 </script>
 
 <style scoped>
+.job-failure-error {
+  color: var(--danger);
+  word-break: break-word;
+}
+
 .job-failed-chapters {
   border: 1px solid var(--divide);
   border-radius: var(--radius-md);

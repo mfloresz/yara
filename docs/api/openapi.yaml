@@ -1224,7 +1224,11 @@ paths:
   /jobs/active:
     get:
       tags: [Jobs]
-      summary: List the user's currently active jobs.
+      summary: List the user's active jobs plus failed jobs awaiting deletion.
+      description: |
+        `jobs` holds pending/running work (`hasActive` mirrors it);
+        `attention` holds failed jobs, which stay listed until deleted via
+        `DELETE /jobs/{jobId}`. Cancelled jobs never appear in `attention`.
       responses:
         '200':
           description: OK
@@ -1239,6 +1243,9 @@ paths:
                         type: object
                         properties:
                           jobs:
+                            type: array
+                            items: { $ref: '#/components/schemas/Job' }
+                          attention:
                             type: array
                             items: { $ref: '#/components/schemas/Job' }
                           hasActive: { type: boolean }
@@ -1261,6 +1268,18 @@ paths:
                     properties:
                       data: { $ref: '#/components/schemas/Job' }
         '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Jobs]
+      summary: Permanently delete a finished job.
+      description: |
+        Hard-deletes the job row and its error detail. Failed jobs stay
+        listed until deleted here. Active (pending/running) jobs must be
+        cancelled first.
+      responses:
+        '204': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
 
   /jobs/{jobId}/cancel:
     parameters:
@@ -3906,6 +3925,7 @@ components:
       properties:
         id: { type: string }
         novelId: { type: string }
+        comicId: { type: string }
         status:
           type: string
           enum: [pending, running, completed, failed, cancelled]
@@ -3918,9 +3938,15 @@ components:
         completedChapters: { type: integer }
         failedChapters: { type: integer }
         errorMessage: { type: string }
+        errorCode: { type: string }
+        errorPhase: { type: string }
+        failures:
+          type: array
+          items: { $ref: '#/components/schemas/JobFailure' }
         createdAt: { type: string }
         updatedAt: { type: string }
         novelTitle: { type: string }
+        comicTitle: { type: string }
         chapterIds:
           type: array
           items: { type: string }
@@ -3932,6 +3958,15 @@ components:
         autoSegmentChapterId: { type: string }
         autoSegmentChapterTitle: { type: string }
         newChapters: { type: integer }
+
+    JobFailure:
+      type: object
+      required: [error]
+      properties:
+        chapterOrder: { type: integer }
+        title: { type: string }
+        url: { type: string }
+        error: { type: string }
 
     JobCreate:
       type: object

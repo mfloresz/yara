@@ -186,6 +186,7 @@
           :jobs="failedJobs"
           :all-summaries="allSummaries"
           @cancel-job="cancelFailedHistoryJob"
+          @delete-job="deleteFailedHistoryJob"
         />
       </div>
     </div>
@@ -289,6 +290,7 @@
 <script setup lang="ts">
 import { computed, h, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { emitJobChanged } from "@/utils/job-events";
 import { useMessage, useDialog } from "naive-ui";
 import AppLayout from "@/components/AppLayout.vue";
 import BulkImportDialog from "@/features/novels/BulkImportDialog.vue";
@@ -383,7 +385,11 @@ const tabs = [
   { value: "jobs", label: "Trabajos" },
 ];
 
-const activeTab = ref("chapters");
+const activeTab = ref(
+  typeof route.query.tab === "string" && tabs.some((tab) => tab.value === route.query.tab)
+    ? route.query.tab
+    : "chapters",
+);
 const settingsOpen = ref(false);
 const bulkImportOpen = ref(false);
 const updateUrlOpen = ref(false);
@@ -927,6 +933,17 @@ async function cancelFailedHistoryJob(jobId: string) {
     await ensureFailedJobsLoaded(true);
   } catch (err) {
     message.error(`Error al cancelar trabajo: ${err instanceof Error ? err.message : String(err)}`, { duration: 4000 });
+  }
+}
+
+async function deleteFailedHistoryJob(jobId: string) {
+  try {
+    await api.jobs.delete(jobId);
+    emitJobChanged();
+    markFailedJobsDirty();
+    await ensureFailedJobsLoaded(true);
+  } catch (err) {
+    message.error(`Error al eliminar trabajo: ${err instanceof Error ? err.message : String(err)}`, { duration: 4000 });
   }
 }
 

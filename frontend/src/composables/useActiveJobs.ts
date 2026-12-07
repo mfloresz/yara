@@ -4,17 +4,27 @@ import { useAppServices } from "@/app/services";
 import { emitJobChanged, onJobChanged } from "@/utils/job-events";
 import { createPoller } from "@/utils/poller";
 
+type DrawerJobs = {
+  jobs: TranslationJob[];
+  attention: TranslationJob[];
+  hasActive: boolean;
+};
+
 export function useActiveJobs(
   options: { enabled?: boolean | Ref<boolean> } = {},
 ) {
   const { api } = useAppServices();
   const jobs = ref<TranslationJob[]>([]);
+  // Failed jobs stay listed until deleted; the drawer renders them as a
+  // failure signal linking to the novel/comic detail. `jobs` keeps the
+  // pending/running-only semantics the shell badge relies on.
+  const attention = ref<TranslationJob[]>([]);
   const isEnabled = computed(() => unref(options.enabled) ?? true);
 
-  const poller = createPoller<TranslationJob[]>({
-    fetcher: () => api.jobs.listActive(),
+  const poller = createPoller<DrawerJobs>({
+    fetcher: () => api.jobs.listDrawer(),
     shouldPoll: (latest) =>
-      (latest ?? []).some(
+      (latest?.jobs ?? []).some(
         (job) => job.status === "pending" || job.status === "running",
       ),
     enabled: isEnabled,
@@ -23,11 +33,17 @@ export function useActiveJobs(
   watch(
     poller.data,
     (latest) => {
-      const next = latest ?? [];
-      // Los jobs activos se sondean cada 2s; si nada cambió, conservar la
+      const nextJobs = latest?.jobs ?? [];
+      const nextAttention = latest?.attention ?? [];
+      // Los jobs se sondean cada 2s; si nada cambió, conservar la
       // identidad del array evita re-renderizar a todos los consumidores.
-      if (JSON.stringify(jobs.value) === JSON.stringify(next)) return;
-      jobs.value = next;
+      if (
+        JSON.stringify(jobs.value) === JSON.stringify(nextJobs) &&
+        JSON.stringify(attention.value) === JSON.stringify(nextAttention)
+      )
+        return;
+      jobs.value = nextJobs;
+      attention.value = nextAttention;
     },
     { immediate: true },
   );
@@ -46,6 +62,7 @@ export function useActiveJobs(
 
   return {
     jobs,
+    attention,
     loading: poller.loading,
     activeCount: computed(() => jobs.value.length),
     listActiveJobs: () => poller.refresh().then(() => jobs.value),

@@ -620,6 +620,9 @@ func (s *Store) ensureJobsCollection(users, novels, comics *core.Collection) (*c
 			&core.TextField{Name: "auto_segment_chapter_id", Max: 64},
 			&core.TextField{Name: "auto_segment_chapter_title", Max: 500},
 			&core.NumberField{Name: "new_chapters"},
+			&core.TextField{Name: "error_code", Max: 120},
+			&core.TextField{Name: "error_phase", Max: 64},
+			&core.TextField{Name: "failures_json", Max: 1000000},
 		} {
 			if err := s.ensureField(c, field); err != nil {
 				return nil, err
@@ -698,6 +701,9 @@ func (s *Store) ensureJobsCollection(users, novels, comics *core.Collection) (*c
 	c.Fields.Add(&core.TextField{Name: "auto_segment_chapter_id", Max: 64})
 	c.Fields.Add(&core.TextField{Name: "auto_segment_chapter_title", Max: 500})
 	c.Fields.Add(&core.NumberField{Name: "new_chapters"})
+	c.Fields.Add(&core.TextField{Name: "error_code", Max: 120})
+	c.Fields.Add(&core.TextField{Name: "error_phase", Max: 64})
+	c.Fields.Add(&core.TextField{Name: "failures_json", Max: 1000000})
 	addSystemDateFields(c)
 	c.AddIndex("idx_jobs_owner", false, "owner", "")
 	c.AddIndex("idx_jobs_novel_status", false, "novel,status", "")

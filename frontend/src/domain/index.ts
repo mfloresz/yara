@@ -120,9 +120,17 @@ export type TranslationJobStatus =
   | "cancelled"
   | "failed";
 
+export type JobFailure = {
+  chapterOrder?: number;
+  title?: string;
+  url?: string;
+  error: string;
+};
+
 export type TranslationJob = {
   id: string;
   novelId: string;
+  comicId?: string;
   status: TranslationJobStatus;
   operation?: "translate" | "refine" | "download" | "check" | "generate-glossary" | "manga-translate";
   provider?: string;
@@ -131,6 +139,9 @@ export type TranslationJob = {
   completedChapters: number;
   failedChapters: number;
   errorMessage?: string;
+  errorCode?: string;
+  errorPhase?: string;
+  failures?: JobFailure[];
   chapterIds?: string[];
   autoSegmentEnabled?: boolean;
   autoSegmentActive?: boolean;
@@ -143,6 +154,7 @@ export type TranslationJob = {
   createdAt: string;
   updatedAt: string;
   novelTitle?: string;
+  comicTitle?: string;
 };
 
 export type CreateNovelInput = {

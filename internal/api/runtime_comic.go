@@ -80,12 +80,14 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 		}
 	}
 	if len(opts.Chapters) == 0 {
-		// Nothing was fetched, so there is no request to space out: the job
-		// ends here rather than holding the origin keys for a pointless wait.
-		if ue := s.Store.UpdateJob(job.ID, map[string]interface{}{"status": "done"}); ue != nil {
+		// Every creator guards against empty chapter lists, so an empty
+		// download job is invalid: fail it instead of reporting a silent
+		// success (mirrors the novel download job).
+		msg := "download job has no chapters"
+		if ue := s.Store.UpdateJob(job.ID, map[string]interface{}{"status": "failed", "errorMessage": msg, "errorPhase": "download"}); ue != nil {
 			slog.Error("update job status on no chapters", "jobId", job.ID, "error", ue)
 		}
-		return nil
+		return fmt.Errorf("%s", msg)
 	}
 	if err := s.Store.UpdateJob(job.ID, map[string]interface{}{
 		"status":                  "running",
@@ -114,6 +116,17 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 
 	completed := 0
 	failed := 0
+	var failures []jobFailure
+	var firstErr error
+	recordFailure := func(order int, title, url string, err error) {
+		failed++
+		if firstErr == nil {
+			firstErr = err
+		}
+		if len(failures) < maxJobFailures {
+			failures = append(failures, jobFailure{ChapterOrder: order, Title: title, URL: url, Error: err.Error()})
+		}
+	}
 	// Seed claimed orders from what is already stored so a repeated site
 	// number never hits the (comic, chapter_order) unique index. Re-downloads
 	// update by ID and are exempt.
@@ -149,7 +162,7 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				break
 			}
-			failed++
+			recordFailure(chInfo.Order, chInfo.Title, chInfo.URL, downloadErr)
 			slog.Error("failed to download chapter", "jobId", job.ID, "chapter", chInfo.Title, "error", downloadErr)
 			if ue := s.Store.UpdateJobProgressFast(job.ID, map[string]interface{}{
 				"completedChapters": completed,
@@ -184,13 +197,13 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 			// Re-download mode: replace the page images of an existing
 			// chapter (matched by id). Title and order are preserved.
 			if chInfo.ChapterID == "" {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, fmt.Errorf("re-download chapter without id"))
 				slog.Error("re-download chapter without id", "jobId", job.ID, "chapter", chTitle)
 			} else if uploads, pagesErr := s.downloadComicChapterUploads(ctx, dl, page); pagesErr != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, pagesErr)
 				slog.Error("failed to download re-download pages", "jobId", job.ID, "chapter", chTitle, "error", pagesErr)
 			} else if err := s.Store.ReplaceComicChapterPages(chInfo.ChapterID, uploads); err != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, err)
 				slog.Error("failed to save re-downloaded pages", "jobId", job.ID, "chapter", chTitle, "error", err)
 			} else {
 				completed++
@@ -200,7 +213,7 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 			// failed chapter must leave no empty (page-less) row behind.
 			uploads, pagesErr := s.downloadComicChapterUploads(ctx, dl, page)
 			if pagesErr != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, pagesErr)
 				slog.Error("failed to download chapter pages", "jobId", job.ID, "chapter", chTitle, "error", pagesErr)
 			} else if saved, err := s.Store.UpsertComicChapterWithoutStats(job.OwnerID, job.ComicID, &store.ComicChapter{
 				ChapterOrder: chOrder,
@@ -208,10 +221,10 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 				SourceKey:    chInfo.SourceKey,
 				Status:       store.ComicChapterPending,
 			}); err != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, err)
 				slog.Error("failed to save chapter", "jobId", job.ID, "chapter", chTitle, "error", err)
 			} else if err := s.Store.ReplaceComicChapterPages(saved.ID, uploads); err != nil {
-				failed++
+				recordFailure(chOrder, chTitle, chInfo.URL, err)
 				slog.Error("failed to save chapter pages", "jobId", job.ID, "chapter", chTitle, "error", err)
 				// Roll back the row created above: without pages it is an
 				// empty ghost, not a failed chapter.
@@ -255,11 +268,24 @@ func (s *Server) processComicDownloadJob(ctx context.Context, job *store.Job) er
 			slog.Warn("clear pending new chapters after download", "jobId", job.ID, "comicId", job.ComicID, "error", err)
 		}
 	}
-	return s.Store.UpdateJob(job.ID, map[string]interface{}{
+	patch := map[string]interface{}{
 		"status":            status,
 		"completedChapters": completed,
 		"failedChapters":    failed,
-	})
+	}
+	if failed > 0 {
+		patch["errorMessage"] = fmt.Sprintf("%d of %d chapters failed to download", failed, len(opts.Chapters))
+		if code := jobErrorCode(firstErr); code != "" {
+			patch["errorCode"] = code
+		}
+		patch["errorPhase"] = "download"
+		if len(failures) > 0 {
+			if failuresJSON, err := json.Marshal(failures); err == nil {
+				patch["failuresJson"] = string(failuresJSON)
+			}
+		}
+	}
+	return s.Store.UpdateJob(job.ID, patch)
 }
 
 // processComicCheckJob re-fetches the comic's TOC, diffs it against the stored

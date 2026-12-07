@@ -220,6 +220,9 @@ type Job struct {
 	ChapterIDs                string `json:"chapterIds,omitempty"`
 	OptionsJSON               string `json:"optionsJson,omitempty"`
 	ErrorMessage              string `json:"errorMessage,omitempty"`
+	ErrorCode                 string `json:"errorCode,omitempty"`
+	ErrorPhase                string `json:"errorPhase,omitempty"`
+	FailuresJSON              string `json:"failuresJson,omitempty"`
 	TotalChapters             int    `json:"totalChapters,omitempty"`
 	CompletedChapters         int    `json:"completedChapters,omitempty"`
 	FailedChapters            int    `json:"failedChapters,omitempty"`
@@ -252,6 +255,8 @@ type JobOverview struct {
 	CompletedChapters int    `json:"completedChapters"`
 	FailedChapters    int    `json:"failedChapters"`
 	ErrorMessage      string `json:"errorMessage"`
+	ErrorCode         string `json:"errorCode"`
+	ErrorPhase        string `json:"errorPhase"`
 	CreatedAt         string `json:"createdAt"`
 	UpdatedAt         string `json:"updatedAt"`
 }

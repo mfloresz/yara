@@ -243,6 +243,15 @@
                 <template v-if="job.errorMessage"> · {{ job.errorMessage }}</template>
               </span>
               <span class="muted small">{{ formatTime(job.createdAt) }}</span>
+              <n-button
+                v-if="job.status !== 'pending' && job.status !== 'running'"
+                size="tiny"
+                type="error"
+                secondary
+                @click="deleteComicJob(job.id)"
+              >
+                Eliminar
+              </n-button>
             </li>
             <li v-if="!jobs.length" class="muted small">Sin trabajos todavía.</li>
           </ul>
@@ -286,6 +295,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter, RouterLink } from "vue-router";
+import { emitJobChanged } from "@/utils/job-events";
 import {
   NAlert,
   NButton,
@@ -340,7 +350,7 @@ const stats = ref<ComicChapterStats>({ totalChapters: 0, downloadedChapters: 0, 
 type ComicJobRow = { id: string; operation: string; status: string; completedChapters?: number; totalChapters?: number; errorMessage?: string; createdAt?: string };
 const jobs = ref<ComicJobRow[]>([]);
 const loading = ref(true);
-const activeTab = ref("chapters");
+const activeTab = ref(route.query.tab === "jobs" ? "jobs" : "chapters");
 const chapterQuery = ref("");
 const showExcluded = ref(false);
 const settingsOpen = ref(false);
@@ -545,6 +555,16 @@ async function loadAll() {
     }
   } finally {
     loading.value = false;
+  }
+}
+
+async function deleteComicJob(jobId: string) {
+  try {
+    await api.jobs.delete(jobId);
+    emitJobChanged();
+    jobs.value = jobs.value.filter((job) => job.id !== jobId);
+  } catch (err) {
+    message.error(`Error al eliminar trabajo: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

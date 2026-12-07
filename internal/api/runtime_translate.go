@@ -37,6 +37,7 @@ type jobContext struct {
 	completed         int
 	failed            int
 	lastError         string
+	lastErr           error
 	lastFlush         time.Time
 }
 
@@ -159,6 +160,7 @@ func (jc *jobContext) recordChapterResult(err error) {
 	if err != nil {
 		jc.failed++
 		jc.lastError = err.Error()
+		jc.lastErr = err
 	} else {
 		jc.completed++
 	}
@@ -176,10 +178,10 @@ func (jc *jobContext) resetSegmentProgress() {
 	jc.mu.Unlock()
 }
 
-func (jc *jobContext) snapshotProgress() (completed, failed int, lastError string, statsDirty bool) {
+func (jc *jobContext) snapshotProgress() (completed, failed int, lastError string, lastErr error, statsDirty bool) {
 	jc.mu.Lock()
 	defer jc.mu.Unlock()
-	return jc.completed, jc.failed, jc.lastError, jc.statsDirty
+	return jc.completed, jc.failed, jc.lastError, jc.lastErr, jc.statsDirty
 }
 
 func previewChapterSegmentation(cfg resolvedJobConfig, chapter store.Chapter) chapterSegmentationStatus {

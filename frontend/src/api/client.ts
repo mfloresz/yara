@@ -897,8 +897,32 @@ export function createApiClient(defaultsRef: Ref<ServerDefaults | null>) {
         );
         return Array.isArray(result.data?.jobs) ? result.data.jobs : [];
       },
+      // listDrawer powers the jobs drawer: active jobs plus the failed
+      // jobs that stay listed until deleted (`attention`). hasActive only
+      // mirrors pending/running work, for the shell badge.
+      async listDrawer(): Promise<{
+        jobs: TranslationJob[];
+        attention: TranslationJob[];
+        hasActive: boolean;
+      }> {
+        const result = await http.get<{
+          data?: {
+            jobs?: TranslationJob[];
+            attention?: TranslationJob[];
+            hasActive?: boolean;
+          };
+        }>("/api/v1/jobs/active");
+        return {
+          jobs: Array.isArray(result.data?.jobs) ? result.data.jobs : [],
+          attention: Array.isArray(result.data?.attention) ? result.data.attention : [],
+          hasActive: Boolean(result.data?.hasActive),
+        };
+      },
       async get(jobId: string): Promise<TranslationJob> {
         return http.get<TranslationJob>(`/api/v1/jobs/${jobId}`);
+      },
+      async delete(jobId: string): Promise<void> {
+        await http.delete<void>(`/api/v1/jobs/${jobId}`);
       },
       async update(jobId: string, patch: Partial<TranslationJob>): Promise<TranslationJob> {
         // v1 split PATCH /jobs/{jobId} into two explicit sub-routes: cancel

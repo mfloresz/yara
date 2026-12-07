@@ -84,8 +84,12 @@ func (sharedJobHandlers) list(s *Server) func(*core.RequestEvent) error {
 	}
 }
 
-// activeJobs: GET /jobs/active. Returns {data:{jobs, hasActive}, meta} so
-// clients can read the connected workers and overall activity in one call.
+// activeJobs: GET /jobs/active. Returns {data:{jobs, attention, hasActive},
+// meta} so clients can read the connected workers and overall activity in
+// one call. `jobs` holds pending/running work (hasActive mirrors it for the
+// shell badge); `attention` holds failed jobs, which stay listed until the
+// user or an agent deletes them — the drawer shows them as a failure signal
+// linking to the novel detail, where the full error detail lives.
 func (sharedJobHandlers) active(s *Server) func(*core.RequestEvent) error {
 	return func(e *core.RequestEvent) error {
 		jobs, err := s.Store.ListActiveJobs(e.Auth.Id)
@@ -96,8 +100,17 @@ func (sharedJobHandlers) active(s *Server) func(*core.RequestEvent) error {
 		for _, job := range jobs {
 			out = append(out, jobRecord(job))
 		}
+		attentionJobs, err := s.Store.ListAttentionJobs(e.Auth.Id)
+		if err != nil {
+			return e.InternalServerError("failed to list failed jobs", err)
+		}
+		attention := make([]map[string]any, 0, len(attentionJobs))
+		for _, job := range attentionJobs {
+			attention = append(attention, jobRecord(job))
+		}
 		return v1Respond(e, http.StatusOK, map[string]any{
 			"jobs":      out,
+			"attention": attention,
 			"hasActive": len(out) > 0,
 		}, &v1Meta{Total: len(out), HasMore: false}, nil)
 	}
@@ -184,11 +197,33 @@ func (sharedJobHandlers) retry(s *Server) func(*core.RequestEvent) error {
 	}
 }
 
+// removeJob: DELETE /jobs/{jobId} — hard-deletes a finished job row. Failed
+// jobs stay listed (drawer attention, novel history) until the user or an
+// agent deletes them here; there is no soft-dismiss state. Active jobs must
+// be cancelled first (409).
+func (sharedJobHandlers) remove(s *Server) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		jobId := e.Request.PathValue("jobId")
+		job, err := s.Store.GetOwnedJob(e.Auth.Id, jobId)
+		if err != nil {
+			return notFoundOrForbidden(e, err)
+		}
+		if job.Status == "pending" || job.Status == "running" {
+			return e.Error(http.StatusConflict, "job is still active; cancel it before deleting", nil)
+		}
+		if err := s.Store.DeleteJob(e.Auth.Id, jobId); err != nil {
+			return notFoundOrForbidden(e, err)
+		}
+		return e.NoContent(http.StatusNoContent)
+	}
+}
+
 func registerV1JobRoutes(api *pbrouter.RouterGroup[*core.RequestEvent], s *Server) {
 	api.POST("/novels/{novelId}/jobs", sharedJobs.create(s))
 	api.GET("/novels/{novelId}/jobs", sharedJobs.list(s))
 	api.GET("/jobs/active", sharedJobs.active(s))
 	api.GET("/jobs/{jobId}", sharedJobs.get(s))
+	api.DELETE("/jobs/{jobId}", sharedJobs.remove(s))
 	api.POST("/jobs/{jobId}/cancel", sharedJobs.cancel(s))
 	api.POST("/jobs/{jobId}/retry", sharedJobs.retry(s))
 }

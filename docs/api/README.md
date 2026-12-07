@@ -317,11 +317,14 @@ caller cannot rotate its rate-limit key by spoofing them.
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/novels/{id}/jobs` | Create a translation/refine/download job. Returns 201 + `Location`. Returns 409 if the novel already has a pending/running job. |
-| `GET` | `/api/v1/novels/{id}/jobs` | List jobs for a novel. `?failedOnly=1` filters. |
-| `GET` | `/api/v1/jobs/active` | List the user's currently active jobs. |
-| `GET` | `/api/v1/jobs/{id}` | Get one job. |
+| `GET` | `/api/v1/novels/{id}/jobs` | List jobs for a novel. `?failedOnly=1` filters to failures (cancelled jobs are user decisions, not failures, and are excluded). |
+| `GET` | `/api/v1/jobs/active` | List the user's active jobs (`jobs`, plus `hasActive`) and failed jobs awaiting deletion (`attention`). |
+| `GET` | `/api/v1/jobs/{id}` | Get one job, including `errorCode`, `errorPhase` and per-chapter `failures` when it failed. |
+| `DELETE` | `/api/v1/jobs/{id}` | Permanently delete a finished job and its error detail. Returns 204; 409 while pending/running (cancel first). |
 | `POST` | `/api/v1/jobs/{id}/cancel` | Cancel a running or pending job. |
 | `POST` | `/api/v1/jobs/{id}/retry` | Re-queue a failed or cancelled job. Returns 409 if already active. |
+
+Failed jobs are durable records: every failure — including a failed `update-from-url` plan (TOC fetch) — is persisted on the job row with a summary `errorMessage`, a machine-readable `errorCode` (parser taxonomy, `blocked_no_worker`, `blocked_worker_failed`, `queue_full`, …), the failing `errorPhase` (`plan`, `dispatch`, `download`, …) and, for downloads, a bounded per-chapter `failures` list. Failed jobs stay listed (drawer `attention`, novel history) until deleted; there is no automatic retry beyond the existing per-chapter download retries and browser-worker fallback — after a failure the user decides whether to retry or delete.
 
 Jobs are scheduled by an in-process dispatcher with exclusive resource keys: at most one job per novel, at most one job per AI provider (globally, across users) and per source-site origin (scheme + host + port of the job's URLs), plus bounded per-class capacity (AI and web). A job waiting for a busy resource stays `pending`; the 503 is reserved for a saturated queue.
 

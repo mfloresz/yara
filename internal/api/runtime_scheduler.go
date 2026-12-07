@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+	"translator-server/internal/parserhost"
 	"translator-server/internal/store"
 )
 
@@ -314,6 +315,8 @@ func (s *Server) enqueueJob(jobID string) bool {
 		if ue := s.Store.UpdateJob(jobID, map[string]any{
 			"status":       "failed",
 			"errorMessage": fmt.Sprintf("unknown job operation %q", job.Operation),
+			"errorCode":    "unknown_operation",
+			"errorPhase":   "dispatch",
 		}); ue != nil {
 			slog.Error("update job status on unknown operation", "jobId", jobID, "error", ue)
 		}
@@ -342,6 +345,8 @@ func (s *Server) enqueueJob(jobID string) bool {
 		if ue := s.Store.UpdateJob(jobID, map[string]any{
 			"status":       "failed",
 			"errorMessage": jobQueueFullMessage,
+			"errorCode":    "queue_full",
+			"errorPhase":   "dispatch",
 		}); ue != nil {
 			slog.Error("update job status on queue saturation", "jobId", jobID, "error", ue)
 		}
@@ -486,6 +491,7 @@ func (s *Server) tryLaunch(plan *jobRunPlan, enqueuedAt time.Time) bool {
 		defer s.finishJob(plan)
 		if err := s.runJob(plan); err != nil {
 			slog.Error("job failed", "jobId", plan.jobID, "error", err)
+			s.failJob(plan.jobID, err, "")
 		}
 	}()
 	return true
@@ -516,6 +522,94 @@ func (s *Server) finishJob(plan *jobRunPlan) {
 	s.dispatchJobs()
 }
 
+// jobErrorCode maps an execution error to the stable machine-readable code
+// stored on the job row, so clients and agents can tell *why* a job failed
+// (connect the browser extension, fix the parser, retry later) without
+// parsing prose. Parser script failures pass their taxonomy code through;
+// the fetcher's Cloudflare hints map to blocked_* codes; anything else stays
+// empty rather than inventing a classification.
+func jobErrorCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	var scriptErr *parserhost.ScriptError
+	if errors.As(err, &scriptErr) && scriptErr.Code != "" {
+		return scriptErr.Code
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, cloudflareHint):
+		return "blocked_no_worker"
+	case strings.Contains(msg, "browser worker fetch") || strings.Contains(msg, "no browser worker connected"):
+		return "blocked_worker_failed"
+	case strings.Contains(msg, jobQueueFullMessage):
+		return "queue_full"
+	}
+	return ""
+}
+
+// jobErrorPhase derives the failing stage from the operation when the caller
+// does not name one explicitly (plan/dispatch are set by their call sites).
+func jobErrorPhase(job *store.Job) string {
+	switch job.Operation {
+	case "download":
+		return "download"
+	case "check":
+		return "check"
+	case "generate-glossary":
+		return "glossary"
+	case store.MangaJobOperation:
+		return "manga-translate"
+	default:
+		return job.Operation
+	}
+}
+
+// failJob is the single safety net for execution failures: every process*
+// path persists its own failure where it can (with a user-facing message),
+// and failJob backfills whatever is missing — terminal status, message,
+// code, phase — so no returned error can leave a job silently pending or
+// failed without a reason. Jobs already settled by the user (cancelled) or
+// completed are never touched; an already-failed job only gains the missing
+// code/phase.
+func (s *Server) failJob(jobID string, err error, phase string) {
+	if err == nil {
+		return
+	}
+	job, gerr := s.Store.GetJob(jobID)
+	if gerr != nil {
+		slog.Error("failJob: load job", "jobId", jobID, "error", gerr)
+		return
+	}
+	if job.Status == "cancelled" || job.Status == "done" {
+		return
+	}
+	patch := map[string]any{}
+	if job.Status != "failed" {
+		patch["status"] = "failed"
+		if job.ErrorMessage == "" {
+			patch["errorMessage"] = err.Error()
+		}
+	}
+	if job.ErrorCode == "" {
+		if code := jobErrorCode(err); code != "" {
+			patch["errorCode"] = code
+		}
+	}
+	if job.ErrorPhase == "" {
+		if phase == "" {
+			phase = jobErrorPhase(job)
+		}
+		patch["errorPhase"] = phase
+	}
+	if len(patch) == 0 {
+		return
+	}
+	if ue := s.Store.UpdateJob(jobID, patch); ue != nil {
+		slog.Error("failJob: update job", "jobId", jobID, "error", ue)
+	}
+}
+
 func (s *Server) dropPendingJob(cand pendingJob, reason string) {
 	s.jobMu.Lock()
 	s.removePendingLocked(cand.id)
@@ -531,6 +625,8 @@ func (s *Server) failPendingJob(cand pendingJob, cause error) {
 	if ue := s.Store.UpdateJob(cand.id, map[string]any{
 		"status":       "failed",
 		"errorMessage": cause.Error(),
+		"errorCode":    jobErrorCode(cause),
+		"errorPhase":   "dispatch",
 	}); ue != nil {
 		slog.Error("update job status on dispatch failure", "jobId", cand.id, "error", ue)
 	}
