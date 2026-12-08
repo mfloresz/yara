@@ -20,6 +20,7 @@ func (s *Server) agentComicTools(userID string) []ai.AgentTool {
 		s.agentToolGetComic(userID),
 		s.agentToolGetComicChapters(userID),
 		s.agentToolCheckComicUpdates(userID),
+		s.agentToolGetComicJobs(userID),
 	}
 }
 
@@ -194,6 +195,45 @@ func (s *Server) agentToolCheckComicUpdates(userID string) ai.AgentTool {
 				return "", err
 			}
 			return marshalToolResult(summary)
+		},
+	}
+}
+
+func (s *Server) agentToolGetComicJobs(userID string) ai.AgentTool {
+	return ai.AgentTool{
+		Name:        "get_comic_jobs",
+		Description: "List the jobs of one of the user's comics, newest first — including finished ones (use failedOnly to focus on failures; cancelled jobs are user decisions, not failures). Each entry carries errorCode/errorPhase and a truncated errorMessage; call get_job for the full detail and per-chapter failures.",
+		InputSchema: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "comicId": {"type": "string", "description": "Comic id."},
+    "failedOnly": {"type": "boolean", "description": "Only failed jobs (cancelled jobs are user decisions, not failures)."},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Max jobs (default 10)."}
+  },
+  "required": ["comicId"]
+}`),
+		Execute: func(_ context.Context, args json.RawMessage) (string, error) {
+			var a struct {
+				ComicID    string `json:"comicId"`
+				FailedOnly bool   `json:"failedOnly"`
+				Limit      int    `json:"limit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.ComicID) == "" {
+				return "", fmt.Errorf("invalid comicId")
+			}
+			jobs, err := s.Store.ListComicJobs(userID, strings.TrimSpace(a.ComicID), a.FailedOnly)
+			if err != nil {
+				return "", err
+			}
+			limit := clampAgentLimit(a.Limit, agentJobOverviewDefaultLimit, agentJobOverviewMaxLimit)
+			if len(jobs) > limit {
+				jobs = jobs[:limit]
+			}
+			out := make([]map[string]any, 0, len(jobs))
+			for _, j := range jobs {
+				out = append(out, agentJobOverviewFromJob(j))
+			}
+			return marshalToolResult(map[string]any{"jobs": out, "total": len(out)})
 		},
 	}
 }

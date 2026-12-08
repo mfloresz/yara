@@ -39,6 +39,7 @@ import type {
   ServerSettings,
   UpdateUrlPreviewResult,
   UpdateUrlResult,
+  McpToken,
   WorkerToken,
 } from "@/api/types";
 import type {
@@ -1344,6 +1345,25 @@ export function createApiClient(defaultsRef: Ref<ServerDefaults | null>) {
       },
       async delete(tokenId: string): Promise<void> {
         await http.post<void>(`/api/v1/worker-auth/delete/${tokenId}`);
+      },
+    },
+    mcpTokens: {
+      async list(): Promise<McpToken[]> {
+        const result = await http.get<unknown>("/api/v1/mcp-tokens");
+        const { data } = unwrapCollection<McpToken[]>(result);
+        return Array.isArray(data) ? data : [];
+      },
+      async create(
+        label: string,
+        scopes: string,
+      ): Promise<McpToken & { token: string }> {
+        return http.post<McpToken & { token: string }>("/api/v1/mcp-tokens", {
+          label,
+          scopes,
+        });
+      },
+      async revoke(tokenId: string): Promise<void> {
+        await http.delete<void>(`/api/v1/mcp-tokens/${tokenId}`);
       },
     },
     agent: {

@@ -39,6 +39,7 @@ func registerV1Routes(router *pbrouter.Router[*core.RequestEvent], s *Server) {
 	registerV1SettingsRoutes(authed, s)
 	registerV1ProxyRoutes(authed, s)
 	registerV1WorkerAuthRoutes(authed, s)
+	registerV1McpTokenRoutes(authed, s)
 	registerV1AgentRoutes(authed, s)
 
 	// Admin panel surface. Every route requires the admin role.

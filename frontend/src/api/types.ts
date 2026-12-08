@@ -499,6 +499,17 @@ export type WorkerToken = {
   revoked: boolean;
 };
 
+export type McpToken = {
+  id: string;
+  userId: string;
+  label: string;
+  scopes: string;
+  lastUsedAt?: string;
+  expiresAt?: string;
+  createdAt?: string;
+  revoked: boolean;
+};
+
 export type AgentSessionMessage = {
   role: "user" | "assistant" | "tool";
   content?: string;

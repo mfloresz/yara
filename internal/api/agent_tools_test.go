@@ -77,7 +77,7 @@ func TestAgentToolCatalogIncludesNewTools(t *testing.T) {
 	}
 	for _, want := range []string{
 		"list_tags", "list_authors", "list_series",
-		"get_active_jobs", "get_novel_jobs", "create_job", "cancel_job", "retry_job",
+		"get_active_jobs", "get_novel_jobs", "get_job", "get_failed_jobs", "create_job", "cancel_job", "retry_job", "delete_job",
 		"get_glossary", "update_glossary", "generate_glossary",
 		"check_novel_updates", "update_novel_from_url",
 		"preview_chapter_cleanup", "propose_cleanup",

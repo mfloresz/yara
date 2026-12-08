@@ -149,6 +149,10 @@ type Server struct {
 	// agentLimiter caps agent chat turns per client IP: each turn spends
 	// multiple model calls plus tool executions.
 	agentLimiter *rateLimiter
+	// mcpLimiter caps MCP tool calls per authenticated user: an external
+	// agent turn can fan out to dozens of calls, and write tools can spend
+	// provider credits or enqueue jobs.
+	mcpLimiter *rateLimiter
 	// agentTurnLocks serializes agent chat turns per user so two concurrent
 	// chats cannot interleave history reads/writes on the same session.
 	// Entries are reference-counted and removed once idle: keyed by user id
@@ -183,6 +187,7 @@ func New(st *store.Store, cfg *config.Config) *Server {
 		parserThrottle:     newParseThrottle(minDelayMs, maxDelayMs),
 		globalLimiter:      newRateLimiter(600, 600), // global backstop: 600 requests per minute per IP
 		agentLimiter:       newRateLimiter(10, 20),   // agent chat: burst 10, 20 turns per minute per IP
+		mcpLimiter:         newRateLimiter(30, 60),   // MCP tool calls: burst 30, 60 per minute per user
 	}
 	// Comic image downloader: direct HTTP with a lazy browser-worker fallback
 	// scoped to the owning user (checks per-request, so it picks up a worker
@@ -408,6 +413,7 @@ func registerRoutes(router *pbrouter.Router[*core.RequestEvent], s *Server) {
 
 	registerWorkerAuthPublicRoutes(router, s)
 	registerV1Routes(router, s)
+	registerMcpRoutes(router, s)
 	registerStaticHandler(router, s.Cfg.StaticDir)
 }
 

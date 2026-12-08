@@ -550,6 +550,20 @@ Browser-worker extension OAuth-style flow. The HTML pages are not part of the JS
 | `POST` | `/api/v1/worker-auth/revoke/{tokenId}` | user | Revoke (disconnect, keep record). |
 | `POST` | `/api/v1/worker-auth/delete/{tokenId}` | user | Delete the record. |
 
+### MCP tokens
+
+Personal access tokens for the MCP endpoint (`POST /mcp`, Streamable HTTP;
+see `docs/mcp.md`). The plaintext is returned only on creation; only its
+SHA-256 hash is stored. Tokens expire after 90 days and are revoked on
+password change/reset and on account block.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/mcp-tokens` | user | Create a token. Body `{ "label", "scopes": "read" \| "write" }` → 201 with the one-time plaintext `token`. |
+| `GET` | `/api/v1/mcp-tokens` | user | List the user's MCP tokens (never secret material). |
+| `DELETE` | `/api/v1/mcp-tokens/{id}` | user | Revoke a token (soft delete). 204. |
+| `POST` | `/mcp` | MCP bearer token | MCP Streamable HTTP endpoint (JSON-RPC, not REST). `Authorization: Bearer <token>` required on every request. |
+
 ### Admin
 
 All `/api/v1/admin/*` routes require the authenticated user to have the

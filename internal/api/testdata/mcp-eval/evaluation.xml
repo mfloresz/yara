@@ -1,0 +1,42 @@
+<evaluation>
+  <qa_pair>
+    <question>How many novels does the user own in total? Answer with just the number.</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which novel has the most chapters still pending translation? Answer with its exact title.</question>
+    <answer>Eval Alpha</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many translated chapters does the novel titled Eval Beta have? Answer with just the number.</question>
+    <answer>2</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Who is the author of the novel titled Eval Alpha? Answer with the author name exactly as stored.</question>
+    <answer>Eval Author</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Search the whole library for the text needle-phrase. In which novel does it appear? Answer with the exact title.</question>
+    <answer>Eval Alpha</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the errorCode of the user's failed job? Answer with just the code.</question>
+    <answer>blocked_no_worker</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many per-chapter failures does that failed job record? Answer with just the number.</question>
+    <answer>1</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which novel currently has a pending or running job? Answer with its exact title.</question>
+    <answer>Eval Beta</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the title of chapter 2 of Eval Alpha? Answer with the exact title.</question>
+    <answer>Chapter Two</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many chapters does Eval Alpha have in total, excluding excluded ones? Answer with just the number.</question>
+    <answer>3</answer>
+  </qa_pair>
+</evaluation>

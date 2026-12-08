@@ -247,6 +247,8 @@ type JobOverview struct {
 	ID                string `json:"id"`
 	NovelID           string `json:"novelId"`
 	NovelTitle        string `json:"novelTitle"`
+	ComicID           string `json:"comicId"`
+	ComicTitle        string `json:"comicTitle"`
 	Operation         string `json:"operation"`
 	Status            string `json:"status"`
 	Provider          string `json:"provider"`

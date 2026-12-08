@@ -407,6 +407,7 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 	rows := []struct {
 		ID                string `db:"id"`
 		Novel             string `db:"novel"`
+		Comic             string `db:"comic"`
 		Operation         string `db:"operation"`
 		Status            string `db:"status"`
 		Provider          string `db:"provider"`
@@ -420,11 +421,13 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 		Created           string `db:"created"`
 		Updated           string `db:"updated"`
 		NovelTitle        string `db:"novel_title"`
+		ComicTitle        string `db:"comic_title"`
 	}{}
 	err := s.App.DB().NewQuery(
-		"SELECT j.id, j.novel, j.operation, j.status, j.provider, j.model, j.total_chapters, j.completed_chapters, j.failed_chapters, j.error_message, j.error_code, j.error_phase, j.created, j.updated," +
-			" COALESCE(NULLIF(n.target_title, ''), n.source_title) AS novel_title" +
-			" FROM " + JobsCollection + " j LEFT JOIN " + NovelsCollection + " n ON n.id = j.novel" +
+		"SELECT j.id, j.novel, j.comic, j.operation, j.status, j.provider, j.model, j.total_chapters, j.completed_chapters, j.failed_chapters, j.error_message, j.error_code, j.error_phase, j.created, j.updated," +
+			" COALESCE(COALESCE(NULLIF(n.target_title, ''), n.source_title), '') AS novel_title," +
+			" COALESCE(COALESCE(NULLIF(c.target_title, ''), c.source_title), '') AS comic_title" +
+			" FROM " + JobsCollection + " j LEFT JOIN " + NovelsCollection + " n ON n.id = j.novel LEFT JOIN " + ComicsCollection + " c ON c.id = j.comic" +
 			" WHERE " + where + " ORDER BY j.created DESC LIMIT {:limit}",
 	).Bind(params).Bind(dbx.Params{"limit": limit}).All(&rows)
 	if err != nil {
@@ -436,6 +439,8 @@ func (s *Store) ListOwnedJobOverviews(userID, novelID string, activeOnly, failed
 			ID:                row.ID,
 			NovelID:           row.Novel,
 			NovelTitle:        row.NovelTitle,
+			ComicID:           row.Comic,
+			ComicTitle:        row.ComicTitle,
 			Operation:         row.Operation,
 			Status:            row.Status,
 			Provider:          row.Provider,

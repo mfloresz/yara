@@ -170,6 +170,8 @@ func agentJobOverview(j store.JobOverview) map[string]any {
 		"id":                j.ID,
 		"novelId":           j.NovelID,
 		"novelTitle":        j.NovelTitle,
+		"comicId":           j.ComicID,
+		"comicTitle":        j.ComicTitle,
 		"operation":         j.Operation,
 		"status":            j.Status,
 		"provider":          j.Provider,
@@ -181,6 +183,72 @@ func agentJobOverview(j store.JobOverview) map[string]any {
 		"errorCode":         j.ErrorCode,
 		"errorPhase":        j.ErrorPhase,
 		"createdAt":         j.CreatedAt,
+	}
+}
+
+// agentJobOverviewFromJob projects a full Job (as returned by
+// ListAttentionJobs / ListComicJobs, which already resolve titles) into the
+// same overview shape the listing tools emit.
+func agentJobOverviewFromJob(j store.Job) map[string]any {
+	return agentJobOverview(store.JobOverview{
+		ID: j.ID, NovelID: j.NovelID, NovelTitle: j.NovelTitle,
+		ComicID: j.ComicID, ComicTitle: j.ComicTitle,
+		Operation: j.Operation, Status: j.Status, Provider: j.Provider, Model: j.Model,
+		TotalChapters: j.TotalChapters, CompletedChapters: j.CompletedChapters, FailedChapters: j.FailedChapters,
+		ErrorMessage: j.ErrorMessage, ErrorCode: j.ErrorCode, ErrorPhase: j.ErrorPhase,
+		CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt,
+	})
+}
+
+// agentJobDetail shapes one job with its full failure detail: the overview
+// fields plus the per-chapter failures parsed from failures_json, paged so a
+// download that failed on hundreds of chapters cannot flood the result.
+// chapterIds and options_json are deliberately excluded (heavy; the failing
+// URLs already travel inside each failure entry).
+func agentJobDetail(j store.Job, failureOffset, failureLimit int) map[string]any {
+	var failures []jobFailure
+	if trimmed := strings.TrimSpace(j.FailuresJSON); trimmed != "" {
+		_ = json.Unmarshal([]byte(trimmed), &failures)
+	}
+	if failures == nil {
+		failures = []jobFailure{}
+	}
+	total := len(failures)
+	if failureOffset < 0 {
+		failureOffset = 0
+	}
+	if failureOffset > total {
+		failureOffset = total
+	}
+	end := failureOffset + failureLimit
+	if end > total {
+		end = total
+	}
+	page := failures[failureOffset:end]
+	if page == nil {
+		page = []jobFailure{}
+	}
+	return map[string]any{
+		"id":                j.ID,
+		"novelId":           j.NovelID,
+		"novelTitle":        j.NovelTitle,
+		"comicId":           j.ComicID,
+		"comicTitle":        j.ComicTitle,
+		"operation":         j.Operation,
+		"status":            j.Status,
+		"provider":          j.Provider,
+		"model":             j.Model,
+		"totalChapters":     j.TotalChapters,
+		"completedChapters": j.CompletedChapters,
+		"failedChapters":    j.FailedChapters,
+		"errorMessage":      j.ErrorMessage,
+		"errorCode":         j.ErrorCode,
+		"errorPhase":        j.ErrorPhase,
+		"failures":          page,
+		"failuresTotal":     total,
+		"failuresTruncated": end < total,
+		"createdAt":         j.CreatedAt,
+		"updatedAt":         j.UpdatedAt,
 	}
 }
 
@@ -235,6 +303,80 @@ func (s *Server) agentToolGetNovelJobs(userID string) ai.AgentTool {
 			out := make([]map[string]any, 0, len(jobs))
 			for _, j := range jobs {
 				out = append(out, agentJobOverview(j))
+			}
+			return marshalToolResult(map[string]any{"jobs": out, "total": len(out)})
+		},
+	}
+}
+
+func (s *Server) agentToolGetJob(userID string) ai.AgentTool {
+	return ai.AgentTool{
+		Name:        "get_job",
+		Description: "Get the full detail of one of the user's OWN jobs by id: status, operation, provider/model, chapter counters, errorCode/errorPhase/errorMessage and the per-chapter failures (chapterOrder, title, url, error). Use this to answer why a job failed; the listing tools only carry a truncated error summary. Page through failures with failureOffset/failureLimit when failuresTruncated is true. Ids of jobs the user does not own are not accessible.",
+		InputSchema: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "jobId": {"type": "string", "description": "Job id (from get_active_jobs, get_novel_jobs, get_failed_jobs or create_job)."},
+    "failureOffset": {"type": "integer", "minimum": 0, "description": "Failures to skip before the page (default 0)."},
+    "failureLimit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max failures per page (default 50)."}
+  },
+  "required": ["jobId"]
+}`),
+		Execute: func(_ context.Context, args json.RawMessage) (string, error) {
+			var a struct {
+				JobID         string `json:"jobId"`
+				FailureOffset int    `json:"failureOffset"`
+				FailureLimit  int    `json:"failureLimit"`
+			}
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.JobID) == "" {
+				return "", fmt.Errorf("invalid jobId")
+			}
+			job, err := s.Store.GetOwnedJob(userID, strings.TrimSpace(a.JobID))
+			if err != nil {
+				return "", fmt.Errorf("job not found")
+			}
+			if job.NovelID != "" {
+				if novel, err := s.Store.GetOwnedNovel(userID, job.NovelID); err == nil && novel != nil {
+					job.NovelTitle = firstNonEmpty(novel.TargetTitle, novel.SourceTitle)
+				}
+			}
+			if job.ComicID != "" {
+				if comic, err := s.Store.GetComicAccessible(userID, job.ComicID); err == nil && comic != nil {
+					job.ComicTitle = firstNonEmpty(comic.TargetTitle, comic.SourceTitle)
+				}
+			}
+			limit := clampAgentLimit(a.FailureLimit, 50, 100)
+			return marshalToolResult(agentJobDetail(*job, a.FailureOffset, limit))
+		},
+	}
+}
+
+func (s *Server) agentToolGetFailedJobs(userID string) ai.AgentTool {
+	return ai.AgentTool{
+		Name:        "get_failed_jobs",
+		Description: "List the user's failed jobs across ALL their novels and comics, newest first: the jobs that stay visible until deleted (the drawer's attention list). Cancelled jobs are user decisions, not failures, and never appear here. Each entry carries errorCode/errorPhase and a truncated errorMessage; call get_job for the full detail and per-chapter failures. Answer \"which jobs failed\" with this, and \"what is running now\" with get_active_jobs.",
+		InputSchema: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Max failed jobs (default 10)."}
+  }
+}`),
+		Execute: func(_ context.Context, args json.RawMessage) (string, error) {
+			var a struct {
+				Limit int `json:"limit"`
+			}
+			_ = json.Unmarshal(args, &a)
+			jobs, err := s.Store.ListAttentionJobs(userID)
+			if err != nil {
+				return "", err
+			}
+			limit := clampAgentLimit(a.Limit, agentJobOverviewDefaultLimit, agentJobOverviewMaxLimit)
+			if len(jobs) > limit {
+				jobs = jobs[:limit]
+			}
+			out := make([]map[string]any, 0, len(jobs))
+			for _, j := range jobs {
+				out = append(out, agentJobOverviewFromJob(j))
 			}
 			return marshalToolResult(map[string]any{"jobs": out, "total": len(out)})
 		},

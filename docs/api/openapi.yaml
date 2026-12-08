@@ -2308,6 +2308,67 @@ paths:
                         properties:
                           ok: { type: boolean }
 
+  /mcp-tokens:
+    post:
+      tags: [MCP]
+      summary: Create an MCP personal access token. The plaintext is returned only here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string, maxLength: 250 }
+                scopes:
+                  type: string
+                  enum: [read, write]
+                  default: read
+      responses:
+        '201':
+          description: Created (includes the one-time plaintext `token`).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SingleEnvelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/McpToken' }
+        '400':
+          description: Validation failed (invalid scopes or label too long).
+    get:
+      tags: [MCP]
+      summary: List the user's MCP tokens (never includes secret material).
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/EnvelopeList'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/McpToken' }
+
+  /mcp-tokens/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [MCP]
+      summary: Revoke an MCP token (soft delete; the record stays as revoked).
+      responses:
+        '204':
+          description: Revoked.
+        '404':
+          description: Not found or not owned.
+
   # ---------------------------------------------------------------------------
   # Admin (requires the admin role)
   # ---------------------------------------------------------------------------
@@ -4331,3 +4392,18 @@ components:
           type: array
           items: { type: object }
         count: { type: integer }
+
+    McpToken:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        label: { type: string }
+        scopes: { type: string, enum: [read, write] }
+        lastUsedAt: { type: string }
+        expiresAt: { type: string }
+        createdAt: { type: string }
+        revoked: { type: boolean }
+        token:
+          type: string
+          description: Plaintext secret. Present only in the create response, exactly once.

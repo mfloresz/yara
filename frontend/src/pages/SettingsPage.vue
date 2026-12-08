@@ -400,6 +400,93 @@
             </SettingsSection>
 
             <SettingsSection
+              id="settings-mcp"
+              :title="`Tokens MCP (${mcpTokens.length})`"
+              description="Acceso para agentes externos (Zed, Claude Code, Cursor) mediante MCP. Cada token está vinculado a tu cuenta, tiene un alcance de lectura o de lectura y escritura, y puede revocarse en cualquier momento."
+            >
+              <form class="password-form" @submit.prevent="createMcpToken">
+                <div>
+                  <label class="small muted" for="mcp-token-label">Etiqueta</label>
+                  <n-input
+                    v-model:value="mcpLabel"
+                    :input-props="{ id: 'mcp-token-label' }"
+                    :disabled="creatingMcpToken"
+                    placeholder="Ej.: Zed en el portátil"
+                  />
+                </div>
+                <div>
+                  <label class="small muted" for="mcp-token-scopes">Alcance</label>
+                  <n-select
+                    v-model:value="mcpScopes"
+                    :options="mcpScopeOptions"
+                    :input-props="{ id: 'mcp-token-scopes' }"
+                    :disabled="creatingMcpToken"
+                  />
+                  <p class="small muted">Solo lectura: consultar la biblioteca y ver jobs. Lectura y escritura: además crear jobs, editar capítulos y glosario.</p>
+                </div>
+                <div class="row-wrap">
+                  <n-button type="primary" size="small" attr-type="submit" :loading="creatingMcpToken">Crear token</n-button>
+                </div>
+              </form>
+
+              <div v-if="createdMcpToken" class="mcp-created">
+                <n-alert type="warning" :bordered="false" title="Guarda este token ahora: no se volverá a mostrar.">
+                  <div class="mono" style="word-break: break-all">{{ createdMcpToken }}</div>
+                  <div class="row-wrap" style="margin-top: 0.5rem">
+                    <n-button size="small" secondary @click="copyText(createdMcpToken, 'Token copiado')">
+                      <template #icon><n-icon><CopyOutline /></n-icon></template>
+                      Copiar token
+                    </n-button>
+                    <n-button size="small" secondary @click="copyText(mcpSnippet, 'Configuración copiada')">
+                      <template #icon><n-icon><CopyOutline /></n-icon></template>
+                      Copiar configuración (Zed)
+                    </n-button>
+                  </div>
+                  <pre class="mcp-snippet">{{ mcpSnippet }}</pre>
+                </n-alert>
+              </div>
+
+              <div v-if="mcpTokensLoading" style="text-align: center; padding: 1rem">
+                <n-spin :size="24" />
+              </div>
+
+              <n-empty v-else-if="mcpTokens.length === 0" description="No hay tokens MCP. Crea uno para conectar un agente externo." />
+
+              <div v-else class="token-list">
+                <div v-for="token in mcpTokens" :key="token.id" class="token-row">
+                  <div class="token-main">
+                    <div class="token-label">{{ token.label || 'Sin etiqueta' }}</div>
+                    <div class="small muted mono">{{ token.scopes === 'write' ? 'lectura y escritura' : 'solo lectura' }} · creado {{ formatDateTime(token.createdAt) }} · {{ token.lastUsedAt ? `usado ${formatDateTime(token.lastUsedAt)}` : 'nunca usado' }} · caduca {{ formatDateTime(token.expiresAt) }}</div>
+                  </div>
+                  <n-tag :type="token.revoked ? 'error' : 'success'" size="small" round>
+                    {{ token.revoked ? 'Revocado' : 'Activo' }}
+                  </n-tag>
+                  <div v-if="!token.revoked" class="row-gap">
+                    <n-button
+                      quaternary
+                      circle
+                      size="small"
+                      class="touch-target"
+                      :loading="revokingMcpTokenId === token.id"
+                      :aria-label="`Revocar token MCP ${token.label}`"
+                      title="Revocar"
+                      @click="revokeMcpToken(token.id)"
+                    >
+                      <template #icon><n-icon><BanOutline /></n-icon></template>
+                    </n-button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="row-wrap" style="margin-top: 0.75rem">
+                <n-button size="small" secondary :loading="mcpTokensLoading" @click="loadMcpTokens">
+                  <template #icon><n-icon><RefreshOutline /></n-icon></template>
+                  Recargar
+                </n-button>
+              </div>
+            </SettingsSection>
+
+            <SettingsSection
               id="settings-account"
               title="Cuenta y sesión"
               description="Gestiona tu contraseña y las sesiones de tus dispositivos."
@@ -495,6 +582,7 @@ import {
 } from "naive-ui";
 import {
   BanOutline,
+  CopyOutline,
   DocumentTextOutline,
   GlobeOutline,
   LanguageOutline,
@@ -515,7 +603,7 @@ import { ApiError } from "@/api/http";
 import { useAppServices } from "@/app/services";
 import { useProviders } from "@/composables/useProviders";
 import { useRouter } from "vue-router";
-import type { GeneralPromptRecord, ServerSettings, WorkerToken } from "@/api/types";
+import type { GeneralPromptRecord, McpToken, ServerSettings, WorkerToken } from "@/api/types";
 import type { MangaVisualSettings } from "@/domain";
 
 const message = useMessage();
@@ -569,6 +657,34 @@ const workerTokens = ref<WorkerToken[]>([]);
 const workerTokensLoading = ref(false);
 const revokingTokenId = ref<string | null>(null);
 const deletingTokenId = ref<string | null>(null);
+
+const mcpTokens = ref<McpToken[]>([]);
+const mcpTokensLoading = ref(false);
+const revokingMcpTokenId = ref<string | null>(null);
+const creatingMcpToken = ref(false);
+const mcpLabel = ref("");
+const mcpScopes = ref<"read" | "write">("read");
+const mcpScopeOptions = [
+  { label: "Solo lectura", value: "read" },
+  { label: "Lectura y escritura", value: "write" },
+];
+const createdMcpToken = ref<string | null>(null);
+const mcpSnippet = computed(() =>
+  createdMcpToken.value
+    ? JSON.stringify(
+        {
+          context_servers: {
+            yara: {
+              url: `${window.location.origin}/mcp`,
+              headers: { Authorization: `Bearer ${createdMcpToken.value}` },
+            },
+          },
+        },
+        null,
+        2,
+      )
+    : "",
+);
 
 const loggingOutEverywhere = ref(false);
 const currentPassword = ref("");
@@ -692,6 +808,7 @@ const decisionCheckEnabled = computed({
 onMounted(() => {
   void load();
   void loadWorkerTokens();
+  void loadMcpTokens();
 });
 
 async function loadWorkerTokens() {
@@ -728,6 +845,54 @@ async function deleteToken(tokenId: string) {
     error.value = err instanceof Error ? err.message : String(err);
   } finally {
     deletingTokenId.value = null;
+  }
+}
+
+async function loadMcpTokens() {
+  mcpTokensLoading.value = true;
+  try {
+    mcpTokens.value = await api.mcpTokens.list();
+  } catch {
+    // list stays empty; user can retry
+  } finally {
+    mcpTokensLoading.value = false;
+  }
+}
+
+async function createMcpToken() {
+  if (creatingMcpToken.value) return;
+  creatingMcpToken.value = true;
+  try {
+    const created = await api.mcpTokens.create(mcpLabel.value.trim(), mcpScopes.value);
+    createdMcpToken.value = created.token;
+    mcpLabel.value = "";
+    await loadMcpTokens();
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    creatingMcpToken.value = false;
+  }
+}
+
+async function revokeMcpToken(tokenId: string) {
+  revokingMcpTokenId.value = tokenId;
+  try {
+    await api.mcpTokens.revoke(tokenId);
+    await loadMcpTokens();
+    message.success("Token MCP revocado");
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    revokingMcpTokenId.value = null;
+  }
+}
+
+async function copyText(text: string, successMessage: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    message.success(successMessage);
+  } catch {
+    error.value = "No se pudo copiar automáticamente; copia el texto manualmente";
   }
 }
 
@@ -1118,6 +1283,18 @@ function formatDateTime(value?: string) {
 .token-label {
   font-weight: 600;
   font-size: 0.9375rem;
+}
+
+.mcp-created {
+  margin-top: 1rem;
+}
+
+.mcp-snippet {
+  font-family: monospace;
+  font-size: 0.8rem;
+  overflow-x: auto;
+  margin: 0.75rem 0 0;
+  white-space: pre;
 }
 
 .settings-mobile-bar {

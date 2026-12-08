@@ -344,6 +344,22 @@ func jobRecord(j store.Job) map[string]any {
 	}
 }
 
+// mcpTokenRecord shapes an MCP personal access token for API responses.
+// The token hash and plaintext are never included; the plaintext is only
+// returned once, in the create response.
+func mcpTokenRecord(t store.McpToken) map[string]any {
+	return map[string]any{
+		"id":         t.ID,
+		"userId":     t.UserID,
+		"label":      t.Label,
+		"scopes":     t.Scopes,
+		"lastUsedAt": t.LastUsedAt,
+		"expiresAt":  t.ExpiresAt,
+		"createdAt":  t.CreatedAt,
+		"revoked":    t.Revoked,
+	}
+}
+
 func readingProgressRecord(rp store.ReadingProgress) map[string]any {
 	return map[string]any{
 		"id":            rp.ID,

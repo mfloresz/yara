@@ -58,21 +58,23 @@ func (s *Store) ChangePassword(userID, tokenKey, currentPassword, newPassword, c
 				}
 			}
 		}
-		// Browser-worker credentials are independent of PocketBase auth JWTs.
-		// Revoke them in the same transaction; page through every active token,
-		// rather than leaving credentials beyond the first 500 usable.
-		for {
-			records, err := tx.FindRecordsByFilter(WorkerTokensCollection, "owner = {:owner} && revoked = false", "", 500, 0, dbx.Params{"owner": userID})
-			if err != nil {
-				return err
-			}
-			if len(records) == 0 {
-				break
-			}
-			for _, record := range records {
-				record.Set("revoked", true)
-				if err := tx.Save(record); err != nil {
+		// Browser-worker and MCP credentials are independent of PocketBase auth
+		// JWTs. Revoke them in the same transaction; page through every active
+		// token, rather than leaving credentials beyond the first 500 usable.
+		for _, collection := range []string{WorkerTokensCollection, McpTokensCollection} {
+			for {
+				records, err := tx.FindRecordsByFilter(collection, "owner = {:owner} && revoked = false", "", 500, 0, dbx.Params{"owner": userID})
+				if err != nil {
 					return err
+				}
+				if len(records) == 0 {
+					break
+				}
+				for _, record := range records {
+					record.Set("revoked", true)
+					if err := tx.Save(record); err != nil {
+						return err
+					}
 				}
 			}
 		}

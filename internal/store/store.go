@@ -30,6 +30,7 @@ const (
 	NovelImagesCollection          = "novel_images"
 	ReadingProgressCollection      = "reading_progress"
 	WorkerTokensCollection         = "worker_tokens"
+	McpTokensCollection            = "mcp_tokens"
 	InvitationsCollection          = "invitations"
 	SharedProviderKeysCollection   = "shared_provider_keys"
 	PromptOverridesCollection      = "prompt_overrides"
@@ -149,6 +150,9 @@ func (s *Store) EnsureSchema() error {
 		return err
 	}
 	if _, err := s.ensureWorkerTokensCollection(users); err != nil {
+		return err
+	}
+	if _, err := s.ensureMcpTokensCollection(users); err != nil {
 		return err
 	}
 	if _, err := s.ensureInvitationsCollection(users); err != nil {

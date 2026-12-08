@@ -870,6 +870,43 @@ func (s *Store) ensureWorkerTokensCollection(users *core.Collection) (*core.Coll
 	return c, nil
 }
 
+// ensureMcpTokensCollection mirrors ensureWorkerTokensCollection: the owner
+// relation is Hidden so it stays immutable through the native record API,
+// and the Go store layer (ValidateMcpToken, CreateMcpToken, Revoke) is the
+// only path that reads or writes these rows.
+func (s *Store) ensureMcpTokensCollection(users *core.Collection) (*core.Collection, error) {
+	if existing, err := s.App.FindCollectionByNameOrId(McpTokensCollection); err == nil {
+		if err := s.ensureField(existing, &core.TextField{Name: "scopes", Required: true, Max: 16}); err != nil {
+			return nil, err
+		}
+		if err := s.ensureField(existing, &core.DateField{Name: "expires_at"}); err != nil {
+			return nil, err
+		}
+		return existing, nil
+	}
+	c := core.NewBaseCollection(McpTokensCollection)
+	ownerOnly := "@request.auth.id != '' && owner = @request.auth.id"
+	c.ListRule = types.Pointer(ownerOnly)
+	c.ViewRule = types.Pointer(ownerOnly)
+	c.CreateRule = nil
+	c.UpdateRule = types.Pointer(ownerOnly)
+	c.DeleteRule = types.Pointer(ownerOnly)
+	c.Fields.Add(&core.RelationField{Name: "owner", Required: true, CollectionId: users.Id, MaxSelect: 1, Hidden: true})
+	c.Fields.Add(&core.TextField{Name: "token_hash", Required: true, Max: 128})
+	c.Fields.Add(&core.TextField{Name: "label", Max: 250})
+	c.Fields.Add(&core.TextField{Name: "scopes", Required: true, Max: 16})
+	c.Fields.Add(&core.DateField{Name: "last_used_at"})
+	c.Fields.Add(&core.DateField{Name: "expires_at"})
+	c.Fields.Add(&core.BoolField{Name: "revoked"})
+	addSystemDateFields(c)
+	c.AddIndex("idx_mcp_tokens_hash", true, "token_hash", "")
+	c.AddIndex("idx_mcp_tokens_owner", false, "owner", "")
+	if err := s.App.Save(c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 // migrateWorkerTokensOwnerHidden marks worker_tokens.owner as Hidden on
 // pre-existing collections (same pattern as users.role/users.blocked), so a
 // token's owner stays immutable through the record API on installs whose

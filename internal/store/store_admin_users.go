@@ -82,6 +82,9 @@ func (s *Store) BlockUser(actorID, userID string) (User, error) {
 	if err := s.revokeAllWorkerTokens(userID); err != nil {
 		return User{}, err
 	}
+	if err := s.revokeAllMcpTokens(userID); err != nil {
+		return User{}, err
+	}
 	return userFromRecord(record), nil
 }
 
@@ -206,6 +209,7 @@ func (s *Store) deleteUserOwnedRows(userID string) error {
 		{UserPromptSettingsCollection, "owner = {:owner}"},
 		{UserTranslationCollection, "owner = {:owner}"},
 		{WorkerTokensCollection, "owner = {:owner}"},
+		{McpTokensCollection, "owner = {:owner}"},
 		{ReadingProgressCollection, "user = {:user}"},
 		{PasswordResetsCollection, "user = {:user}"},
 	} {

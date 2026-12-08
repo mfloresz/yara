@@ -128,6 +128,9 @@ func (s *Store) RedeemPasswordReset(token, password string) (User, error) {
 	if err := s.revokeAllWorkerTokens(reset.UserID); err != nil {
 		return User{}, fmt.Errorf("revoke worker tokens: %w", err)
 	}
+	if err := s.revokeAllMcpTokens(reset.UserID); err != nil {
+		return User{}, fmt.Errorf("revoke MCP tokens: %w", err)
+	}
 	return userFromRecord(user), nil
 }
 
