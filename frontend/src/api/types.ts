@@ -8,6 +8,11 @@ export type V1CollectionMeta = {
   offset?: number;
   has_more?: boolean;
   next_page?: number;
+  // Operations endpoint extras (absent elsewhere).
+  counts?: { all: number; actualizable: number; updates: number; pending: number; active: number; completed: number };
+  hosts?: { host: string; count: number }[];
+  ids?: string[];
+  eligible?: { actualizable: string[]; updates: string[]; pending: string[] };
 };
 
 export type V1Links = {

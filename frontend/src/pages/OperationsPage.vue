@@ -128,11 +128,13 @@
             :checked-row-keys="selectedRowKeys"
             :pagination="pagination"
             :bordered="false"
+            remote
             single-line
             size="small"
             :row-props="rowProps"
             aria-label="Novelas para operar"
             @update:checked-row-keys="selectedRowKeys = $event as string[]"
+            @update:sorter="handleSorter"
           />
         </div>
 
@@ -154,12 +156,12 @@
           <n-pagination
             :page="pagination.page"
             :page-size="pagination.pageSize"
-            :item-count="filteredNovels.length"
+            :item-count="total"
             :page-sizes="[25, 50, 100]"
             show-size-picker
             size="small"
-            @update:page="pagination.page = $event"
-            @update:page-size="pagination.pageSize = $event; pagination.page = 1;"
+            @update:page="pagination.page = $event; loadNovels()"
+            @update:page-size="pagination.pageSize = $event; pagination.page = 1; loadNovels()"
           />
         </div>
 
@@ -221,22 +223,31 @@ import OperationsOriginTag from "@/components/operations/OperationsOriginTag.vue
 import OperationsRowActions from "@/components/operations/OperationsRowActions.vue";
 import OperationsTranslation from "@/components/operations/OperationsTranslation.vue";
 import { useAppServices } from "@/app/services";
-import { NOVEL_OPS_FIELDS } from "@/api/client";
+
 import { useActiveJobs } from "@/composables/useActiveJobs";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import {
   buildNovelOperationStatus,
   hasNewChapters,
   hasPendingTranslation,
-  isActualizable,
+
   isSameLanguage,
-  pendingTranslationCount,
+
   type NovelOperationStatus,
 } from "@/composables/useOperationDisplay";
 import { emitJobChanged } from "@/utils/job-events";
 import type { Novel, TranslationJob } from "@/domain";
 
-const PAGE_SIZE = 200;
+// Server-side operations list: `novels` holds only the current page;
+// totals, filter counts, hosts and bulk-eligibility id sets come from
+// the endpoint meta (see GET /novels/operations).
+const total = ref(0);
+const serverCounts = ref({ all: 0, actualizable: 0, updates: 0, pending: 0, active: 0, completed: 0 });
+const serverHosts = ref<{ host: string; count: number }[]>([]);
+const filteredIds = ref<string[]>([]);
+const eligibleIds = ref<{ actualizable: string[]; updates: string[]; pending: string[] }>({ actualizable: [], updates: [], pending: [] });
+const titleCache = new Map<string, string>();
+const sortState = ref<{ key: string; order: string } | null>(null);
 
 const ALL_SITES_KEY = "__all__";
 
@@ -274,14 +285,17 @@ const updateResults = ref<Map<string, { added: number; error?: string }>>(new Ma
 const pagination = reactive({
   page: 1,
   pageSize: 30,
+  itemCount: 0,
   showSizePicker: true,
   pageSizes: [25, 50, 100],
   onUpdatePage: (page: number) => {
     pagination.page = page;
+    void loadNovels();
   },
   onUpdatePageSize: (pageSize: number) => {
     pagination.pageSize = pageSize;
     pagination.page = 1;
+    void loadNovels();
   },
 });
 
@@ -305,13 +319,15 @@ function hasAnyActive(novelId: string): boolean {
   return jobsByNovelId.value.has(novelId);
 }
 
+// Counts come from the server (full own set, unfiltered by search);
+// `active` is the one count the client refines live from polled jobs.
 const filterCounts = computed(() => ({
-  all: novels.value.length,
-  actualizable: novels.value.filter((n) => isActualizable(n) && n.status !== "completed").length,
-  updates: novels.value.filter((n) => hasNewChapters(n)).length,
-  pending: novels.value.filter((n) => hasPendingTranslation(n)).length,
-  active: novels.value.filter((n) => hasAnyActive(n.id)).length,
-  completed: novels.value.filter((n) => n.status === "completed").length,
+  all: serverCounts.value.all,
+  actualizable: serverCounts.value.actualizable,
+  updates: serverCounts.value.updates,
+  pending: serverCounts.value.pending,
+  active: serverCounts.value.active,
+  completed: serverCounts.value.completed,
 }));
 
 const filterOptionsWithCounts = computed(() => [
@@ -323,15 +339,6 @@ const filterOptionsWithCounts = computed(() => [
   { label: "Completadas", value: "completed" as FilterValue, count: filterCounts.value.completed },
 ]);
 
-function hostOf(url: string): string {
-  if (!url) return "";
-  try {
-    // Canonicaliza quitando «www.»: agrupa y filtra juntas las variantes con y sin él.
-    return new URL(url).host.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-}
 
 /** Nombre corto para mostrar: sin «www.» ni dominio (novelfire.net → Novelfire). El host completo sigue siendo la clave del filtro. */
 function hostLabel(host: string): string {
@@ -340,17 +347,8 @@ function hostLabel(host: string): string {
   return name ? name[0].toUpperCase() + name.slice(1) : host;
 }
 
-/** Sitios de las novelas actualizables con su número, mayor primero. */
-const actualizableHosts = computed(() => {
-  const counts = new Map<string, number>();
-  for (const n of novels.value) {
-    if (!isActualizable(n) || n.status === "completed") continue;
-    const host = hostOf(n.url);
-    if (!host) continue;
-    counts.set(host, (counts.get(host) ?? 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-});
+/** Sitios de las novelas actualizables con su número, mayor primero (servidor). */
+const actualizableHosts = computed(() => serverHosts.value.map((h) => [h.host, h.count] as [string, number]));
 
 const actualizableChip = computed(() => {
   if (hostFilter.value) {
@@ -385,7 +383,7 @@ function handleHostMenuSelect(key: string | number) {
 }
 
 const subtitle = computed(() => {
-  const parts = [`${filteredNovels.value.length} en vista`];
+  const parts = [`${total.value} en vista`];
   if (filterCounts.value.updates > 0) parts.push(`${filterCounts.value.updates} con novedades`);
   if (filterCounts.value.active > 0) parts.push(`${filterCounts.value.active} activas`);
   else if (filterCounts.value.actualizable > 0) parts.push(`${filterCounts.value.actualizable} actualizables`);
@@ -441,46 +439,22 @@ function clearFilters() {
   hostFilter.value = null;
 }
 
-const filteredNovels = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase();
-  let list = novels.value;
-  if (q) {
-    list = list.filter((n) => n.sourceTitle.toLowerCase().includes(q) || n.sourceAuthor.toLowerCase().includes(q));
-  }
-  switch (filter.value) {
-    case "actualizable": {
-      const host = hostFilter.value;
-      return list.filter((n) => isActualizable(n) && n.status !== "completed" && (!host || hostOf(n.url) === host));
-    }
-    case "updates":
-      return list.filter((n) => hasNewChapters(n));
-    case "pending":
-      // hasPendingTranslation ya excluye las que tienen origen y destino en el mismo idioma.
-      return list.filter((n) => hasPendingTranslation(n));
-    case "active":
-      return list.filter((n) => hasAnyActive(n.id));
-    case "completed":
-      return list.filter((n) => n.status === "completed");
-    default:
-      return list;
-  }
-});
+// `novels` is already the server-filtered current page; these aliases
+// keep the template bindings (desktop table / mobile cards) unchanged.
+const filteredNovels = computed(() => novels.value);
+const pagedNovels = computed(() => novels.value);
 
-const pagedNovels = computed(() => {
-  const start = (pagination.page - 1) * pagination.pageSize;
-  return filteredNovels.value.slice(start, start + pagination.pageSize);
-});
 
-const novelById = computed(() => new Map(novels.value.map((n) => [n.id, n] as const)));
-
-const selectedNovels = computed(() => selectedRowKeys.value.map((id) => novelById.value.get(id)).filter(Boolean) as Novel[]);
-
-const selectedActualizableIds = computed(() => selectedNovels.value.filter((n) => isActualizable(n) && n.status !== "completed" && !hasAnyActive(n.id)).map((n) => n.id));
-const selectedWithUpdatesIds = computed(() => selectedNovels.value.filter((n) => hasNewChapters(n) && !hasAnyActive(n.id)).map((n) => n.id));
-const selectedTranslatableIds = computed(() => selectedNovels.value.filter((n) => hasPendingTranslation(n) && !hasAnyActive(n.id)).map((n) => n.id));
+// Bulk eligibility comes from the server id sets (q-scoped), intersected
+// with the selection and live active jobs — selected rows may live on
+// other pages and are not in `novels`.
+const selectedActualizableIds = computed(() => selectedRowKeys.value.filter((id) => eligibleIds.value.actualizable.includes(id) && !hasAnyActive(id)));
+const selectedWithUpdatesIds = computed(() => selectedRowKeys.value.filter((id) => eligibleIds.value.updates.includes(id) && !hasAnyActive(id)));
+const selectedTranslatableIds = computed(() => selectedRowKeys.value.filter((id) => eligibleIds.value.pending.includes(id) && !hasAnyActive(id)));
 
 function selectActualizable() {
-  selectedRowKeys.value = filteredNovels.value.filter((n) => isActualizable(n) && n.status !== "completed" && !hasAnyActive(n.id)).map((n) => n.id);
+  const inView = new Set(filteredIds.value);
+  selectedRowKeys.value = eligibleIds.value.actualizable.filter((id) => inView.has(id) && !hasAnyActive(id));
   if (selectedRowKeys.value.length === 0) message.info("No hay novelas actualizables seleccionables en esta vista.");
 }
 
@@ -489,8 +463,17 @@ function setChecked(id: string, checked: boolean) {
   else if (!checked) selectedRowKeys.value = selectedRowKeys.value.filter((k) => k !== id);
 }
 
-watch([filter, searchQuery, hostFilter], () => {
+let searchDebounce: ReturnType<typeof setTimeout> | undefined;
+watch([filter, hostFilter], () => {
   pagination.page = 1;
+  void loadNovels();
+});
+watch(searchQuery, () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => {
+    pagination.page = 1;
+    void loadNovels();
+  }, 300);
 });
 
 const rowProps = () => ({ style: "height: 52px;" });
@@ -525,7 +508,7 @@ const columns: DataTableColumns<Novel> = [
     title: "Novela",
     key: "sourceTitle",
     ellipsis: { tooltip: true },
-    sorter: (a, b) => a.sourceTitle.localeCompare(b.sourceTitle),
+    sorter: true,
     render(row) {
       const needsBrowser = row.requiresBrowser === true;
       return h(
@@ -590,7 +573,7 @@ const columns: DataTableColumns<Novel> = [
     width: 165,
     align: "center",
     // Ordena por capítulos pendientes (no por % de avance: con todo en 0% el ratio empata y no ordena nada).
-    sorter: (a, b) => pendingTranslationCount(a) - pendingTranslationCount(b),
+    sorter: true,
     render(row) {
       const s = statusFor(row);
       return h(OperationsTranslation, { status: s.translation });
@@ -623,36 +606,27 @@ const columns: DataTableColumns<Novel> = [
   },
 ];
 
-function updateNovelLocal(id: string, patch: Partial<Novel>) {
-  const idx = novels.value.findIndex((n) => n.id === id);
-  if (idx >= 0) novels.value[idx] = { ...novels.value[idx], ...patch };
-}
 
 watch(activeJobs, (current, prev) => {
   const prevIds = new Set(prev.map((j) => `${j.novelId}:${j.operation}`));
   const currIds = new Set(current.map((j) => `${j.novelId}:${j.operation}`));
+  let finished = false;
   for (const key of prevIds) {
     if (!currIds.has(key)) {
+      finished = true;
       const [novelId, operation] = key.split(":");
-      const novel = novels.value.find((n) => n.id === novelId);
-      if (!novel) continue;
-      if (operation === "check") {
+      const title = titleCache.get(novelId);
+      if (operation === "check" && title) {
         const completedJob = prev.find((j) => j.novelId === novelId && j.operation === "check");
         const newChapters = completedJob?.newChapters ?? 0;
-        api.novels.get(novelId).then((updated) => {
-          if (updated) updateNovelLocal(novelId, { chapterCount: updated.chapterCount, translatedCount: updated.translatedCount, lastCheckedAt: updated.lastCheckedAt, lastCheckNewChapters: updated.lastCheckNewChapters, canUpdate: updated.canUpdate });
-        }).catch(() => {});
-        if (completedJob?.status === "failed") message.error(`${novel.sourceTitle}: Error al verificar`);
-        else if (newChapters > 0) message.success(`${novel.sourceTitle}: ${newChapters} capítulos nuevos`);
-      } else {
-        // Also refresh the check fields: a download consumes the "new chapters"
-        // the last check flagged, and canUpdate is recomputed server-side.
-        api.novels.get(novelId).then((updated) => {
-          if (updated) updateNovelLocal(novelId, { chapterCount: updated.chapterCount, translatedCount: updated.translatedCount, lastCheckedAt: updated.lastCheckedAt, lastCheckNewChapters: updated.lastCheckNewChapters, canUpdate: updated.canUpdate });
-        }).catch(() => {});
+        if (completedJob?.status === "failed") message.error(`${title}: Error al verificar`);
+        else if (newChapters > 0) message.success(`${title}: ${newChapters} capítulos nuevos`);
       }
     }
   }
+  // One page reload refreshes counters/check fields for every finished
+  // job at once, instead of one GET per novel.
+  if (finished) void loadNovels();
 });
 
 let loadGeneration = 0;
@@ -662,31 +636,45 @@ async function loadNovels() {
   loading.value = true;
   error.value = null;
   try {
-    const all: Novel[] = [];
-    let offset = 0;
-    for (;;) {
-      const resp = await api.novels.list({
-        limit: PAGE_SIZE,
-        offset,
-        shared: "own",
-        fields: NOVEL_OPS_FIELDS,
-      });
-      // Una recarga posterior (p. ej. tras eliminar) toma el relevo: esta se
-      // retira sin tocar estado compartido.
-      if (generation !== loadGeneration) return;
-      all.push(...resp.items);
-      novels.value = [...all];
-      // Con la primera página ya hay datos que pintar; el resto llega en
-      // segundo plano y los conteos de los chips crecen con él.
-      loading.value = false;
-      if (!resp.hasMore || resp.items.length === 0) break;
-      offset += resp.items.length;
-    }
+    const resp = await api.novels.listOperations({
+      page: pagination.page,
+      perPage: pagination.pageSize,
+      q: searchQuery.value.trim() || undefined,
+      filter: filter.value,
+      host: hostFilter.value ?? undefined,
+      sort: sortState.value?.key,
+      order: sortState.value?.order ?? undefined,
+    });
+    // Una recarga posterior (p. ej. tras eliminar) toma el relevo: esta se
+    // retira sin tocar estado compartido.
+    if (generation !== loadGeneration) return;
+    novels.value = resp.items;
+    total.value = resp.total;
+    pagination.itemCount = resp.total;
+    serverCounts.value = resp.counts;
+    serverHosts.value = resp.hosts;
+    filteredIds.value = resp.ids;
+    eligibleIds.value = resp.eligible;
+    for (const n of resp.items) titleCache.set(n.id, n.sourceTitle);
   } catch (err) {
     if (generation !== loadGeneration) return;
     error.value = err instanceof Error ? err.message : String(err);
-    loading.value = false;
+  } finally {
+    if (generation === loadGeneration) loading.value = false;
   }
+}
+
+function handleSorter(sorter: { columnKey?: string | number; order?: string | false } | null) {
+  if (!sorter?.columnKey || !sorter.order) {
+    sortState.value = null;
+  } else {
+    sortState.value = {
+      key: sorter.columnKey === "translationStatus" ? "pending" : "title",
+      order: sorter.order === "descend" ? "desc" : "asc",
+    };
+  }
+  pagination.page = 1;
+  void loadNovels();
 }
 
 async function handleCheckSelected() {
@@ -804,7 +792,7 @@ async function handleDeleteSelected() {
   const ids = selectedRowKeys.value.slice();
   if (ids.length === 0) return;
 
-  const titlesById = new Map(novels.value.map((n) => [n.id, n.sourceTitle] as const));
+  const titlesById = new Map(titleCache);
   pendingDeleteIds.value = ids;
   pendingDeleteTitles.value = titlesById;
 

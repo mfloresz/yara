@@ -449,6 +449,46 @@ paths:
                         type: array
                         items: { type: string }
 
+  /novels/operations:
+    get:
+      tags: [Novels]
+      summary: Operations-page list over the caller's own novels (server-side filter/search/pagination).
+      description: >
+        Returns one page of the sparse operations projection plus, in
+        `meta`: `counts` and `hosts` over the full own set (unfiltered by
+        `q`), `ids` of the filtered set, and `eligible` id sets
+        (actualizable/updates/pending, `q`-scoped) for bulk actions.
+        `active` counts novels with a pending/running check, download,
+        translate or refine job.
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PerPageParam'
+        - name: q
+          in: query
+          description: Case-insensitive substring match on source title/author.
+          schema: { type: string }
+        - name: filter
+          in: query
+          schema: { type: string, enum: [all, actualizable, updates, pending, completed, active], default: all }
+        - name: host
+          in: query
+          description: Restricts the `actualizable` filter to one source host (without `www.`).
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [title, pending] }
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionEnvelope'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /novels/{id}:
     parameters:
       - $ref: '#/components/parameters/IdParam'

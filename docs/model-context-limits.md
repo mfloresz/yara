@@ -19,26 +19,18 @@ Formato: número entero en tokens. Ejemplos: `128000`, `200000`, `1000000`. Si u
 
 | Modelo | Max context (tokens) |
 |---|---|
-| openai/gpt-5.6-luna (reasoning: none) | 262000 |
-| openai/gpt-5.6-luna (reasoning: low) | 262000 |
-| openai/gpt-5.6-luna (reasoning: medium) | 262000 |
-| deepseek/deepseek-v4-flash-0731 | 262144 |
-| google/gemini-3.5-flash-lite | 262144 |
-| tencent/hy-mt2-30b-a3b | 8000 |
-| mistralai/mistral-small-2603 | 262000 |
-| mistralai/ministral-14b-2512 | 262000 |
-| inclusionai/ling-3.0-flash | 262144 |
-| xiaomi/mimo-v2.6-flash | 524288 |
-| liquid/lfm-2.5-2.6b:free | 65536 |
-| liquid/lfm-2.5-24b-a2b | 128000 |
-| liquid/lfm-2.5-2.6b | 128000 |
-| liquid/lfm-3-1.7b:free | 262144 |
-| liquid/lfm-3-1.7b | 262144 |
-| nvidia/nemotron-3.5-lightning | 262144 |
-
-## meta — `meta`
-
-(eliminar provider)
+| openai/gpt-6-luna (reasoning: none) | 262000 |
+| openai/gpt-6-luna (reasoning: low) | 262000 |
+| openai/gpt-6-luna (reasoning: medium) | 262000 |
+| tencent/hy4-flash | 512000 |
+| meta/muse-spark-1.3-contributor | 750000 |
+| anthropic/claude-haiku-5.5 | 100000 |
+| meta/muse-ember | 524288 |
+| thinkingmachines/inkling-2-mini | 524288 |
+| inclusionai/ling-3.2-air | 262000 |
+| nvidia/nemotron-3.5-super-vl:free | 524288 |
+| meta/muse-ember-1.1:free | 524288 |
+| qwen/qwen4-35b-a3b | 524288 |
 
 ## opencode-go — `opencode-go`
 
@@ -46,27 +38,35 @@ Formato: número entero en tokens. Ejemplos: `128000`, `200000`, `1000000`. Si u
 |---|---|
 | deepseek-v4.1-flash | 262144 |
 
-## opencode-zen — `opencode-zen`
-
-(eliminar provider)
-
 ## inferx — `inferx`
 
 | Modelo | Max context (tokens) |
 |---|---|
-| deepseek-v4-flash-0731 | 262144 |
-| deepseek-v4.1-flash-1017-basic | 262144 |
 | glm-5.3-flash | 262144 |
-| gemma-4-31B-it-fp8 | 262144 |
-| Qwen3.6-35B-A3B-FP8 | 262000 |
 
-## lmstudio — `lmstudio`
+## liquid — `liquid`
 
-(eliminar provider)
+| Modelo | Max context (tokens) |
+|---|---|
+| lfm3-vl-2b | 131072 |
 
-## google — `google`
+## unsloth — `unsloth`
 
-(eliminar estw provider)
+| Modelo | Max context (tokens) |
+|---|---|
+| LiquidAI/LFM3-VL-2B-GGUF:Q8_0 | 131072 |
+
+## chutes — `chutes`
+
+| Modelo | Max context (tokens) |
+|---|---|
+| google/gemma-4-31B-turbo-TEE | 131072 |
+| Qwen/Qwen3.8-27B-TEE | 262144 |
+| OpenUncensored/Inkling-2-Mini-Uncensored-TEE | 262144 |
+| thinkingmachines/Inkling-2-Mini-TEE | 262144 |
+| Qwen/Qwen4-Max | 524288 |
+| Qwen/Qwen4-35B-A3B-TEE | 524288 |
+| google/gemma-4-26B-A4B-it-TEE | 262144 |
 
 ---
 

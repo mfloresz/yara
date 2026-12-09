@@ -138,6 +138,16 @@ Filters combine with AND and with `?q` (which searches title/author/series/tags 
 GET /api/v1/novels?tag=fantasia&shared=own&progress=ongoing
 ```
 
+### Operations list — `GET /api/v1/novels/operations`
+
+Server-side version of the Operations page over the caller's **own** novels: one page of the sparse operations projection (`id, sourceTitle, sourceAuthor, coverPath, status, chapterCount, translatedCount, sourceLanguage, targetLanguage, url, canUpdate, requiresBrowser, lastCheckedAt, lastCheckNewChapters`) with filtering, search and sorting done on the server. Params: `page`, `per_page`, `q` (source title/author substring), `filter` (`all|actualizable|updates|pending|completed|active`), `host` (restricts `actualizable` to one source host), `sort` (`title|pending`), `order` (`asc|desc`).
+
+`meta` additionally carries `counts` and `hosts` (over the full own set, unfiltered by `q`), `ids` (the filtered set) and `eligible` (`actualizable`/`updates`/`pending` id sets, `q`-scoped) so bulk actions can be computed without downloading the whole library. `active` counts novels with a pending/running check, download, translate or refine job.
+
+```http
+GET /api/v1/novels/operations?filter=actualizable&host=novelfire.net&page=1&per_page=30
+```
+
 ## Status codes
 
 | Code | Meaning |
@@ -620,7 +630,7 @@ per user — one session each, enforced by a unique index on the owner.
 | `DELETE` | `/api/v1/agent/session` | Reset the chat: delete every session of the user → 204. |
 
 Tools the assistant may call: `list_novels` (search + optional `field` scoping
-to title/author/series/tags + `offset`/`limit` paging + `hasDescription`/`hasSourceDescription` flags),
+to title/author/series/tags + `offset`/`limit` paging + `hasDescription`/`hasSourceDescription`/`hasCover` flags — `hasCover` is false when no cover image is stored and the novel shows the default cover; `query_library` exposes the same signal as `has_cover` for whole-library filters),
 `list_tags` and `list_authors` (distinct catalog values with partial,
 accent-insensitive matching — "Cris" also finds "TM Cris"), `list_series`
 (per-series chapter progress; `complete=complete` answers "which series are

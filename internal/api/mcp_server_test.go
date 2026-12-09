@@ -314,6 +314,109 @@ func TestMcpStructuredContent(t *testing.T) {
 	}
 }
 
+// TestMcpHasCoverFlags pins the cover-presence signal over MCP: list/get
+// tools for both media carry hasCover in text and structuredContent, the
+// comic tools advertise outputSchema, and the rewritten list_novels
+// description tells MCP clients to page and filter by hasCover instead of
+// pointing at the (unexposed) query_library.
+func TestMcpHasCoverFlags(t *testing.T) {
+	env := newAPITestEnv(t)
+	alice := registerUser(t, env, "alice-mcp-cover@example.com", "secret123", "Alice")
+
+	withCover := createNovel(t, env.handler, alice.Token, "MCP Con Portada", "es", "en")
+	withoutCover := createNovel(t, env.handler, alice.Token, "MCP Sin Portada", "es", "en")
+	resp := multipartRequest(t, env.handler, http.MethodPost, "/api/v1/novels/"+withCover.ID+"/cover", alice.Token, "cover", "cover.png", tinyPNG(t))
+	assertStatus(t, resp, http.StatusOK)
+
+	comicWithCover := createComicFor(t, env, alice.Token, "MCP Comic Con Portada")
+	comicWithoutCover := createComicFor(t, env, alice.Token, "MCP Comic Sin Portada")
+	resp = multipartRequest(t, env.handler, http.MethodPost, "/api/v1/comics/"+comicWithCover.ID+"/cover", alice.Token, "cover", "cover.png", tinyPNG(t))
+	assertStatus(t, resp, http.StatusOK)
+
+	token := mcpCreateToken(t, env, alice.Token, "read")
+
+	// tools/list: descriptions rewritten for MCP, schemas advertised.
+	tools, _ := mcpToolsList(t, env, token)
+	if desc := tools["yara_list_novels"].Description; !strings.Contains(desc, "hasCover") || strings.Contains(desc, "query_library") {
+		t.Errorf("yara_list_novels description must mention hasCover and not query_library, got %q", desc)
+	}
+	out := mcpCall(t, env, token, 4, "tools/list", map[string]any{})
+	var listResult struct {
+		Tools []struct {
+			Name         string          `json:"name"`
+			OutputSchema json.RawMessage `json:"outputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(out.Result, &listResult); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	hasSchema := map[string]bool{}
+	for _, tool := range listResult.Tools {
+		hasSchema[tool.Name] = len(tool.OutputSchema) > 0
+	}
+	for _, want := range []string{"yara_list_novels", "yara_get_novel", "yara_list_comics", "yara_get_comic"} {
+		if !hasSchema[want] {
+			t.Errorf("%s should advertise outputSchema", want)
+		}
+	}
+
+	call := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		callOut := mcpCall(t, env, token, 5, "tools/call", map[string]any{"name": name, "arguments": args})
+		var result struct {
+			StructuredContent map[string]any `json:"structuredContent"`
+		}
+		if err := json.Unmarshal(callOut.Result, &result); err != nil {
+			t.Fatalf("decode %s result: %v", name, err)
+		}
+		if result.StructuredContent == nil {
+			t.Fatalf("%s must return structuredContent, got %s", name, string(callOut.Result))
+		}
+		return result.StructuredContent
+	}
+	itemsBy := func(structured map[string]any, key string) map[string]bool {
+		t.Helper()
+		out := map[string]bool{}
+		items, _ := structured["items"].([]any)
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			label, _ := item[key].(string)
+			out[label], _ = item["hasCover"].(bool)
+		}
+		return out
+	}
+
+	novels := itemsBy(call("yara_list_novels", map[string]any{}), "sourceTitle")
+	if !novels["MCP Con Portada"] {
+		t.Errorf("yara_list_novels: novel with cover must read hasCover=true, got %v", novels)
+	}
+	if _, ok := novels["MCP Sin Portada"]; !ok || novels["MCP Sin Portada"] {
+		t.Errorf("yara_list_novels: novel without cover must read hasCover=false, got %v", novels)
+	}
+
+	one := call("yara_get_novel", map[string]any{"id": withoutCover.ID})
+	if got, _ := one["hasCover"].(bool); got {
+		t.Errorf("yara_get_novel (without cover): hasCover = %v, want false", got)
+	}
+
+	comics := itemsBy(call("yara_list_comics", map[string]any{}), "title")
+	if !comics["MCP Comic Con Portada"] {
+		t.Errorf("yara_list_comics: comic with cover must read hasCover=true, got %v", comics)
+	}
+	if _, ok := comics["MCP Comic Sin Portada"]; !ok || comics["MCP Comic Sin Portada"] {
+		t.Errorf("yara_list_comics: comic without cover must read hasCover=false, got %v", comics)
+	}
+
+	one = call("yara_get_comic", map[string]any{"id": comicWithCover.ID})
+	if got, _ := one["hasCover"].(bool); !got {
+		t.Errorf("yara_get_comic (with cover): hasCover = %v, want true", got)
+	}
+	one = call("yara_get_comic", map[string]any{"id": comicWithoutCover.ID})
+	if got, _ := one["hasCover"].(bool); got {
+		t.Errorf("yara_get_comic (without cover): hasCover = %v, want false", got)
+	}
+}
+
 func TestMcpRateLimit(t *testing.T) {
 	env := newAPITestEnv(t)
 	alice := registerUser(t, env, "alice-mcp-limit@example.com", "secret123", "Alice")

@@ -14,8 +14,8 @@ import (
 )
 
 // einoChatModel builds an eino OpenAI-compatible chat model for this provider.
-// All known registry providers (venice, openrouter, opencode-go, inferx)
-// speak chat completions, which is what eino's openai component speaks.
+// Every registry provider is OpenAI-compatible and speaks chat completions,
+// which is what eino's openai component speaks.
 // format is the response_format to request on every call of the returned model
 // (nil = plain text).
 //

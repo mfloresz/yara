@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -76,13 +78,30 @@ func (sharedNovelHandlers) list(s *Server) func(*core.RequestEvent) error {
 					wantRequiresBrowser = true
 				}
 			}
+			// One probe per distinct host per request (both flags at once):
+			// libraries concentrate on few sites, so this collapses N rows
+			// to a handful of resolutions on top of the probe cache.
+			probes := make(map[string][2]bool)
 			for i := range list {
 				item := parseJSONFieldsSubset(&list[i], fields)
-				if wantCanUpdate {
-					item["canUpdate"] = s.parserSupportsURL(e.Auth.Id, list[i].URL)
-				}
-				if wantRequiresBrowser {
-					item["requiresBrowser"] = s.parserURLRequiresBrowser(e.Auth.Id, list[i].URL)
+				if wantCanUpdate || wantRequiresBrowser {
+					host, _ := probeCacheHost(list[i].URL)
+					key := host
+					if key == "" {
+						key = list[i].URL
+					}
+					probe, ok := probes[key]
+					if !ok {
+						sup, req := s.parserProbeForURL(e.Auth.Id, list[i].URL)
+						probe = [2]bool{sup, req}
+						probes[key] = probe
+					}
+					if wantCanUpdate {
+						item["canUpdate"] = probe[0]
+					}
+					if wantRequiresBrowser {
+						item["requiresBrowser"] = probe[1]
+					}
 				}
 				items = append(items, item)
 			}
@@ -505,12 +524,243 @@ func containsField(fields []string, target string) bool {
 	return false
 }
 
+// opsHostOf mirrors the frontend hostOf: lowercased host without www.
+func opsHostOf(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Host), "www.")
+}
+
+func opsSameLanguage(n *store.Novel) bool {
+	a := strings.ToLower(strings.TrimSpace(n.SourceLanguage))
+	b := strings.ToLower(strings.TrimSpace(n.TargetLanguage))
+	return a != "" && a == b
+}
+
+func opsHasNewChapters(n *store.Novel) bool {
+	if n.LastCheckedAt == "" || n.LastCheckNewChapters <= 0 {
+		return false
+	}
+	checkedAt, err := time.Parse(time.RFC3339Nano, n.LastCheckedAt)
+	if err != nil {
+		// PocketBase dates may carry fractional seconds / no zone suffix
+		// variants; fall back to the layout used by the stored values.
+		checkedAt, err = time.Parse("2006-01-02 15:04:05.000Z", n.LastCheckedAt)
+		if err != nil {
+			return false
+		}
+	}
+	return time.Since(checkedAt) <= 15*time.Minute
+}
+
+func opsHasPending(n *store.Novel) bool {
+	return !opsSameLanguage(n) && n.ChapterCount-n.TranslatedCount > 0
+}
+
+// operations: GET /novels/operations — server-side filter/search/counts/
+// pagination for the Operations page over the caller's OWN novels.
+// Params: page, per_page, q (title/author), filter
+// (all|actualizable|updates|pending|completed|active), host, sort
+// (title|pending), order (asc|desc). meta carries total (filtered),
+// counts/hosts (over the full own set, unfiltered by q), ids (filtered
+// set) and eligible id sets (q-scoped) for bulk-action eligibility.
+func (sharedNovelHandlers) operations(s *Server) func(*core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		q := e.Request.URL.Query()
+		page, perPage, _, _ := parsePagination(q)
+		search := strings.ToLower(strings.TrimSpace(firstQuery(q, "q")))
+		filter := firstQuery(q, "filter")
+		hostFilter := strings.ToLower(strings.TrimSpace(firstQuery(q, "host")))
+
+		all, err := s.Store.ListOwnNovelsForOps(e.Auth.Id)
+		if err != nil {
+			return e.InternalServerError("failed to list novels for operations", err)
+		}
+		activeJobs, err := s.Store.ListActiveJobs(e.Auth.Id)
+		if err != nil {
+			return e.InternalServerError("failed to list active jobs", err)
+		}
+		activeNovelIDs := make(map[string]bool)
+		for _, job := range activeJobs {
+			switch job.Operation {
+			case "check", "download", "translate", "refine":
+				if job.NovelID != "" {
+					activeNovelIDs[job.NovelID] = true
+				}
+			}
+		}
+
+		// One probe per distinct host for the whole request.
+		type probe struct{ canUpdate, requiresBrowser bool }
+		probes := make(map[string]probe)
+		probeFor := func(n *store.Novel) probe {
+			host, _ := probeCacheHost(n.URL)
+			key := host
+			if key == "" {
+				key = n.URL
+			}
+			if p, ok := probes[key]; ok {
+				return p
+			}
+			sup, req := s.parserProbeForURL(e.Auth.Id, n.URL)
+			p := probe{sup, req}
+			probes[key] = p
+			return p
+		}
+		isActualizable := func(n *store.Novel) bool {
+			return probeFor(n).canUpdate && n.Status != "completed"
+		}
+
+		counts := &v1OpsCounts{All: len(all)}
+		hostCounts := make(map[string]int)
+		for i := range all {
+			n := &all[i]
+			if isActualizable(n) {
+				counts.Actualizable++
+				if h := opsHostOf(n.URL); h != "" {
+					hostCounts[h]++
+				}
+			}
+			if opsHasNewChapters(n) {
+				counts.Updates++
+			}
+			if opsHasPending(n) {
+				counts.Pending++
+			}
+			if activeNovelIDs[n.ID] {
+				counts.Active++
+			}
+			if n.Status == "completed" {
+				counts.Completed++
+			}
+		}
+		hosts := make([]v1OpsHost, 0, len(hostCounts))
+		for h, c := range hostCounts {
+			hosts = append(hosts, v1OpsHost{Host: h, Count: c})
+		}
+		sort.Slice(hosts, func(i, j int) bool {
+			if hosts[i].Count != hosts[j].Count {
+				return hosts[i].Count > hosts[j].Count
+			}
+			return hosts[i].Host < hosts[j].Host
+		})
+
+		eligible := &v1OpsEligible{Actualizable: []string{}, Updates: []string{}, Pending: []string{}}
+		filtered := make([]store.Novel, 0, len(all))
+		for i := range all {
+			n := &all[i]
+			if search != "" && !strings.Contains(strings.ToLower(n.SourceTitle), search) && !strings.Contains(strings.ToLower(n.SourceAuthor), search) {
+				continue
+			}
+			if isActualizable(n) {
+				eligible.Actualizable = append(eligible.Actualizable, n.ID)
+			}
+			if opsHasNewChapters(n) {
+				eligible.Updates = append(eligible.Updates, n.ID)
+			}
+			if opsHasPending(n) {
+				eligible.Pending = append(eligible.Pending, n.ID)
+			}
+			match := true
+			switch filter {
+			case "actualizable":
+				match = isActualizable(n) && (hostFilter == "" || opsHostOf(n.URL) == hostFilter)
+			case "updates":
+				match = opsHasNewChapters(n)
+			case "pending":
+				match = opsHasPending(n)
+			case "completed":
+				match = n.Status == "completed"
+			case "active":
+				match = activeNovelIDs[n.ID]
+			}
+			if match {
+				filtered = append(filtered, *n)
+			}
+		}
+
+		switch firstQuery(q, "sort") {
+		case "title":
+			desc := firstQuery(q, "order") == "desc"
+			sort.SliceStable(filtered, func(i, j int) bool {
+				c := strings.Compare(filtered[i].SourceTitle, filtered[j].SourceTitle)
+				if desc {
+					return c > 0
+				}
+				return c < 0
+			})
+		case "pending":
+			desc := firstQuery(q, "order") != "desc"
+			pending := func(n *store.Novel) int {
+				if opsSameLanguage(n) {
+					return 0
+				}
+				if d := n.ChapterCount - n.TranslatedCount; d > 0 {
+					return d
+				}
+				return 0
+			}
+			sort.SliceStable(filtered, func(i, j int) bool {
+				pi, pj := pending(&filtered[i]), pending(&filtered[j])
+				if desc {
+					return pi > pj
+				}
+				return pi < pj
+			})
+		}
+
+		total := len(filtered)
+		ids := make([]string, 0, total)
+		for i := range filtered {
+			ids = append(ids, filtered[i].ID)
+		}
+		start := (page - 1) * perPage
+		if start > total {
+			start = total
+		}
+		end := start + perPage
+		if end > total {
+			end = total
+		}
+		fields := []string{"id", "sourceTitle", "sourceAuthor", "coverPath", "status", "chapterCount", "translatedCount", "sourceLanguage", "targetLanguage", "url", "lastCheckedAt", "lastCheckNewChapters"}
+		items := make([]map[string]any, 0, end-start)
+		for i := start; i < end; i++ {
+			item := parseJSONFieldsSubset(&filtered[i], fields)
+			p := probeFor(&filtered[i])
+			item["canUpdate"] = p.canUpdate
+			item["requiresBrowser"] = p.requiresBrowser
+			items = append(items, item)
+		}
+		hasMore := end < total
+		meta := &v1Meta{
+			Total: total, Page: page, PerPage: perPage, Limit: perPage,
+			Offset: (page - 1) * perPage, HasMore: hasMore,
+			Counts: counts, Hosts: hosts, IDs: ids, Eligible: eligible,
+		}
+		if hasMore {
+			next := page + 1
+			meta.NextPage = &next
+		}
+		links := &v1Links{Self: e.Request.URL.Path}
+		if hasMore {
+			links.Next = addQueryParam(e.Request.URL.Path, "page", strconv.Itoa(page+1))
+		}
+		if page > 1 {
+			links.Prev = addQueryParam(e.Request.URL.Path, "page", strconv.Itoa(page-1))
+		}
+		return v1Respond(e, http.StatusOK, items, meta, links)
+	}
+}
+
 func registerV1NovelRoutes(api *pbrouter.RouterGroup[*core.RequestEvent], s *Server) {
 	api.GET("/novels", sharedNovels.list(s))
 	api.POST("/novels", sharedNovels.create(s))
 	api.GET("/novels/tags/suggestions", sharedNovels.tagSuggestions(s))
 	api.GET("/novels/series/suggestions", sharedNovels.seriesSuggestions(s))
 	api.GET("/novels/authors/suggestions", sharedNovels.authorSuggestions(s))
+	api.GET("/novels/operations", sharedNovels.operations(s))
 	api.GET("/novels/{id}", sharedNovels.get(s))
 	api.POST("/novels/{id}/recalculate-stats", sharedNovels.recalculateStats(s))
 	api.POST("/novels/{id}/translate-description", sharedNovels.translateDescription(s))

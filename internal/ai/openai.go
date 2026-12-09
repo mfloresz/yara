@@ -20,7 +20,7 @@ type OpenAIProvider struct {
 	// field). useResponsesAPI is gone: eino speaks chat completions only.
 	ProviderOptions map[string]any
 	// OpenRouter adds the gateway's recommended headers and the flex service
-	// tier for gpt-5.6-luna requests.
+	// tier for luna requests.
 	OpenRouter bool
 	// SessionID carries the opaque OpenCode session for cache grouping.
 	// Only set for opencode-go; empty for every other provider.
@@ -46,16 +46,33 @@ func (p *OpenAIProvider) headers() map[string]string {
 	return h
 }
 
+// reasoningVariant splits a UI model variant such as
+// "openai/gpt-6-luna (reasoning: medium)" into its base model id and
+// reasoning effort. ok is false for plain model ids (including names with
+// unrelated suffixes, which pass through untouched).
+func reasoningVariant(model string) (base, effort string, ok bool) {
+	const marker = " (reasoning: "
+	i := strings.LastIndex(model, marker)
+	if i < 0 || !strings.HasSuffix(model, ")") {
+		return "", "", false
+	}
+	effort = strings.TrimSuffix(model[i+len(marker):], ")")
+	switch effort {
+	case "none", "low", "medium":
+		return model[:i], effort, true
+	}
+	return "", "", false
+}
+
 // modelID maps UI-friendly model variants to the actual model ID accepted by
 // the selected provider. The reasoning effort is sent separately in provider
 // options.
 func (p *OpenAIProvider) modelID() string {
-	const prefix = "openai/gpt-5.6-luna (reasoning: "
-	if strings.HasPrefix(p.Model, prefix) && strings.HasSuffix(p.Model, ")") {
+	if base, _, ok := reasoningVariant(p.Model); ok {
 		if !p.OpenRouter {
-			return "gpt-5.6-luna"
+			return strings.TrimPrefix(base, "openai/")
 		}
-		return "openai/gpt-5.6-luna"
+		return base
 	}
 	return p.Model
 }
@@ -65,17 +82,15 @@ func (p *OpenAIProvider) providerOptions() map[string]any {
 	for k, v := range p.ProviderOptions {
 		opts[k] = v
 	}
-	const prefix = "openai/gpt-5.6-luna (reasoning: "
-	if strings.HasPrefix(p.Model, prefix) && strings.HasSuffix(p.Model, ")") {
-		effort := strings.TrimSuffix(strings.TrimPrefix(p.Model, prefix), ")")
-		if effort == "none" || effort == "low" || effort == "medium" {
-			opts["reasoning"] = map[string]any{"effort": effort}
-		}
+	base := p.Model
+	if b, effort, ok := reasoningVariant(p.Model); ok {
+		base = b
+		opts["reasoning"] = map[string]any{"effort": effort}
 	}
-	// OpenRouter serves luna (OpenAI gpt-5.6) on the flex tier for a ~50%
+	// OpenRouter serves luna (OpenAI gpt-5.6/gpt-6) on the flex tier for a ~50%
 	// cost reduction at higher latency. Flex is opt-in per request and never
 	// falls back to a standard-tier endpoint on capacity errors.
-	if p.OpenRouter && strings.HasPrefix(p.Model, "openai/gpt-5.6-luna") {
+	if p.OpenRouter && (base == "openai/gpt-5.6-luna" || base == "openai/gpt-6-luna") {
 		opts["serviceTier"] = "flex"
 	}
 	return opts

@@ -479,6 +479,7 @@ const agentNovelProgressCTAS = `
 		n.is_public AS is_public,
 		CASE WHEN TRIM(COALESCE(n.target_description, '')) <> '' THEN 1 ELSE 0 END AS has_target_description,
 		CASE WHEN TRIM(COALESCE(n.source_description, '')) <> '' THEN 1 ELSE 0 END AS has_source_description,
+		CASE WHEN TRIM(COALESCE(n.cover, '')) NOT IN ('', '[]', 'null', '[""]') OR TRIM(COALESCE(n.thumbnail, '')) NOT IN ('', '[]', 'null', '[""]') THEN 1 ELSE 0 END AS has_cover,
 		COALESCE(SUM(CASE WHEN c.excluded = 0 THEN 1 ELSE 0 END), 0) AS chapters_total,
 		COALESCE(SUM(CASE WHEN c.excluded = 0 AND c.status IN ('translated','refined','done') THEN 1 ELSE 0 END), 0) AS chapters_translated,
 		COALESCE(SUM(CASE WHEN c.excluded = 0 AND c.status IN ('refined','done') THEN 1 ELSE 0 END), 0) AS chapters_completed,

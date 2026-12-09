@@ -34,6 +34,31 @@ type v1Meta struct {
 	Offset   int  `json:"offset,omitempty"`
 	HasMore  bool `json:"has_more"`
 	NextPage *int `json:"next_page,omitempty"`
+	// Operations-page extras (omitempty: absent on every other list).
+	Counts   *v1OpsCounts   `json:"counts,omitempty"`
+	Hosts    []v1OpsHost    `json:"hosts,omitempty"`
+	IDs      []string       `json:"ids,omitempty"`
+	Eligible *v1OpsEligible `json:"eligible,omitempty"`
+}
+
+type v1OpsCounts struct {
+	All          int `json:"all"`
+	Actualizable int `json:"actualizable"`
+	Updates      int `json:"updates"`
+	Pending      int `json:"pending"`
+	Active       int `json:"active"`
+	Completed    int `json:"completed"`
+}
+
+type v1OpsHost struct {
+	Host  string `json:"host"`
+	Count int    `json:"count"`
+}
+
+type v1OpsEligible struct {
+	Actualizable []string `json:"actualizable"`
+	Updates      []string `json:"updates"`
+	Pending      []string `json:"pending"`
 }
 
 type v1Links struct {

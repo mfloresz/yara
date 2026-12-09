@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -807,5 +808,46 @@ func TestAgentAnalyticsDescriptionFlags(t *testing.T) {
 	}
 	if rows[0]["has_target_description"] != float64(1) || rows[0]["has_source_description"] != float64(0) {
 		t.Fatalf("target-only description must read 1/0, got %v", rows[0])
+	}
+}
+
+// TestAgentAnalyticsCoverFlag pins has_cover against PocketBase's on-disk
+// file-field encoding: a novel with no stored cover reads 0, and attaching
+// one (which also writes its thumbnail) flips it to 1. The SQL must treat
+// every empty encoding ("", "[]", "null") as no cover.
+func TestAgentAnalyticsCoverFlag(t *testing.T) {
+	st, cleanup := agentAnalyticsTestStore(t)
+	defer cleanup()
+	aliceID, aliceNovelID, _, _ := seedAnalyticsLibrary(t, st)
+
+	hasCover := func() float64 {
+		t.Helper()
+		out, err := st.RunAgentAnalyticsQuery(context.Background(), aliceID,
+			"SELECT has_cover FROM "+AgentAnalyticsNovelView+
+				" WHERE novel_id = '"+aliceNovelID+"'", 50)
+		if err != nil {
+			t.Fatalf("has_cover query: %v", err)
+		}
+		rows := parseAgentAnalyticsRows(t, out)
+		if len(rows) != 1 {
+			t.Fatalf("expected exactly alice's novel, got %s", out)
+		}
+		v, _ := rows[0]["has_cover"].(float64)
+		return v
+	}
+
+	if got := hasCover(); got != 0 {
+		t.Fatalf("novel without a stored cover must read has_cover=0, got %v", got)
+	}
+
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatalf("decode png fixture: %v", err)
+	}
+	if err := st.AttachCoverBlob(aliceNovelID, png, "image/png"); err != nil {
+		t.Fatalf("attach cover: %v", err)
+	}
+	if got := hasCover(); got != 1 {
+		t.Fatalf("novel with a stored cover must read has_cover=1, got %v", got)
 	}
 }

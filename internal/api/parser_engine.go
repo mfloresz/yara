@@ -553,6 +553,27 @@ func (s *Server) parsersDirFingerprint() string {
 	return b.String()
 }
 
+
+// parserProbeForURL resolves both read-only flags for a URL in one probe
+// (cache hit or single script resolution), for list endpoints that need
+// canUpdate and requiresBrowser per row.
+func (s *Server) parserProbeForURL(userID, rawURL string) (supported, requiresBrowser bool) {
+	if strings.TrimSpace(rawURL) == "" {
+		return false, false
+	}
+	if sup, req, ok := s.cachedProbe(rawURL); ok {
+		return sup, sup && req
+	}
+	entry, err := s.resolveScriptForURL(userID, rawURL)
+	if err != nil {
+		s.storeProbeOnNotMySite(rawURL, err, false, "", false)
+		return false, false
+	}
+	req := entry.script != nil && entry.script.RequiresBrowser()
+	s.storeProbe(rawURL, true, entry.file, req)
+	return true, req
+}
+
 // cachedProbe returns the cached outcome for rawURL's host, if fresh and the
 // parsers directory has not changed since it was stored.
 func (s *Server) cachedProbe(rawURL string) (supported, requiresBrowser bool, ok bool) {

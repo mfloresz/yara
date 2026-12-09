@@ -2335,6 +2335,69 @@ func listNovelFilterIDs(t *testing.T, env *apiTestEnv, token, query string) ([]s
 	return ids, total, hasMore
 }
 
+func TestNovelOperationsEndpoint(t *testing.T) {
+	env := newAPITestEnv(t)
+	alice := registerUser(t, env, "alice-ops@example.com", "secret123", "Alice")
+	bob := registerUser(t, env, "bob-ops@example.com", "secret123", "Bob")
+
+	pending := createFilterNovel(t, env.handler, alice.Token, "Pendiente", nil, "ongoing", 5, 2, false)
+	done := createFilterNovel(t, env.handler, alice.Token, "Terminada", nil, "completed", 3, 3, false)
+	createFilterNovel(t, env.handler, bob.Token, "Ajena", nil, "ongoing", 5, 0, true)
+
+	get := func(query string) (ids []string, meta *v1Meta) {
+		resp := doJSONRequest(t, env.handler, http.MethodGet, "/api/v1/novels/operations?"+query, alice.Token, nil)
+		assertStatus(t, resp, http.StatusOK)
+		var envelope struct {
+			Data []map[string]any `json:"data"`
+			Meta *v1Meta          `json:"meta"`
+		}
+		decodeRaw(t, resp, &envelope)
+		for _, item := range envelope.Data {
+			ids = append(ids, item["id"].(string))
+			if _, ok := item["canUpdate"]; !ok {
+				t.Fatalf("operations item missing canUpdate: %v", item)
+			}
+		}
+		return ids, envelope.Meta
+	}
+
+	// Own novels only (Bob's public one excluded), counts over the own set.
+	ids, meta := get("per_page=1&page=1")
+	if !reflect.DeepEqual(ids, []string{done.ID}) && !reflect.DeepEqual(ids, []string{pending.ID}) {
+		t.Fatalf("page 1: unexpected ids %v", ids)
+	}
+	if meta == nil || meta.Total != 2 || !meta.HasMore {
+		t.Fatalf("page 1 meta: %+v", meta)
+	}
+	if meta.Counts == nil || meta.Counts.All != 2 || meta.Counts.Pending != 1 || meta.Counts.Completed != 1 {
+		t.Fatalf("counts: %+v", meta.Counts)
+	}
+	if len(meta.IDs) != 2 {
+		t.Fatalf("meta.ids: %v", meta.IDs)
+	}
+	if meta.Eligible == nil || !reflect.DeepEqual(meta.Eligible.Pending, []string{pending.ID}) {
+		t.Fatalf("eligible: %+v", meta.Eligible)
+	}
+	// Empty eligible sets must serialize as [] not null (the frontend
+	// calls .includes() on them).
+	if meta.Eligible.Actualizable == nil || meta.Eligible.Updates == nil {
+		t.Fatalf("eligible sets must be non-nil: %+v", meta.Eligible)
+	}
+
+	ids, meta = get("filter=pending")
+	if !reflect.DeepEqual(ids, []string{pending.ID}) || meta.Total != 1 {
+		t.Fatalf("filter=pending: ids %v meta %+v", ids, meta)
+	}
+	ids, _ = get("filter=completed")
+	if !reflect.DeepEqual(ids, []string{done.ID}) {
+		t.Fatalf("filter=completed: ids %v", ids)
+	}
+	ids, _ = get("q=terminada")
+	if !reflect.DeepEqual(ids, []string{done.ID}) {
+		t.Fatalf("q=terminada: ids %v", ids)
+	}
+}
+
 func TestListNovelsFilterByTag(t *testing.T) {
 	env := newAPITestEnv(t)
 	alice := registerUser(t, env, "alice-tag@example.com", "secret123", "Alice")

@@ -834,7 +834,7 @@ func TestAgentChatQueryLibraryDocumentedColumnsRun(t *testing.T) {
 	assertStatus(t, chResp, http.StatusCreated)
 
 	queries := []string{
-		"SELECT novel_id, title, author, status, source_language, target_language, is_public, has_target_description, has_source_description, chapters_total, chapters_translated, chapters_completed, chapters_pending, original_chars, translated_chars, refined_chars, max_chapter_order, updated FROM v_agent_novel_progress",
+		"SELECT novel_id, title, author, status, source_language, target_language, is_public, has_target_description, has_source_description, has_cover, chapters_total, chapters_translated, chapters_completed, chapters_pending, original_chars, translated_chars, refined_chars, max_chapter_order, updated FROM v_agent_novel_progress",
 		"SELECT novel_id, chapter_id, chapter_order, title, translated_title, status, is_excluded, original_chars, translated_chars, refined_chars, error_message, updated FROM v_agent_chapter_overview",
 	}
 	for _, q := range queries {
@@ -856,6 +856,109 @@ func TestAgentChatQueryLibraryDocumentedColumnsRun(t *testing.T) {
 		if strings.HasPrefix(result, "error: ") {
 			t.Errorf("documented query must run, got tool error for %q: %s", q, result)
 		}
+	}
+}
+
+// TestAgentHasCoverFlags pins the cover-presence signal across every surface
+// the model can read: list_novels and get_novel carry hasCover, and
+// query_library exposes has_cover so "which novels have no cover" is one
+// SELECT instead of a paged walk. Comics mirror it via list_comics/get_comic.
+func TestAgentHasCoverFlags(t *testing.T) {
+	env := newAPITestEnv(t)
+	alice := registerUser(t, env, "alice-cover@example.com", "secret123", "Alice")
+
+	withCover := createNovel(t, env.handler, alice.Token, "Con Portada", "en", "es")
+	withoutCover := createNovel(t, env.handler, alice.Token, "Sin Portada", "en", "es")
+	resp := multipartRequest(t, env.handler, http.MethodPost, "/api/v1/novels/"+withCover.ID+"/cover", alice.Token, "cover", "cover.png", tinyPNG(t))
+	assertStatus(t, resp, http.StatusOK)
+
+	// list_novels: one record per novel, hasCover split by stored cover.
+	results := runAgentTools(t, env, alice.Token, []string{`{"_tool":"list_novels","args":{}}`}, nil)
+	if len(results) != 1 {
+		t.Fatalf("list_novels: got %d tool results, want 1", len(results))
+	}
+	var listed []map[string]any
+	if err := json.Unmarshal([]byte(results[0]), &listed); err != nil {
+		t.Fatalf("list_novels result is not JSON: %v (%s)", err, results[0])
+	}
+	hasCoverByTitle := map[string]bool{}
+	for _, item := range listed {
+		title, _ := item["sourceTitle"].(string)
+		hasCoverByTitle[title], _ = item["hasCover"].(bool)
+	}
+	if !hasCoverByTitle["Con Portada"] {
+		t.Errorf("list_novels: novel with uploaded cover must read hasCover=true, got %v", hasCoverByTitle)
+	}
+	if _, ok := hasCoverByTitle["Sin Portada"]; !ok || hasCoverByTitle["Sin Portada"] {
+		t.Errorf("list_novels: novel without cover must read hasCover=false, got %v", hasCoverByTitle)
+	}
+
+	// get_novel: same flag on the single-record surface.
+	for _, tc := range []struct {
+		id    string
+		label string
+		want  bool
+	}{{withCover.ID, "with cover", true}, {withoutCover.ID, "without cover", false}} {
+		results := runAgentTools(t, env, alice.Token, []string{`{"_tool":"get_novel","args":{"id":"` + tc.id + `"}}`}, nil)
+		if len(results) != 1 {
+			t.Fatalf("get_novel (%s): got %d tool results, want 1", tc.label, len(results))
+		}
+		var one map[string]any
+		if err := json.Unmarshal([]byte(results[0]), &one); err != nil {
+			t.Fatalf("get_novel (%s) result is not JSON: %v (%s)", tc.label, err, results[0])
+		}
+		if got, _ := one["hasCover"].(bool); got != tc.want {
+			t.Errorf("get_novel (%s): hasCover = %v, want %v", tc.label, got, tc.want)
+		}
+	}
+
+	// query_library: has_cover = 0 selects exactly the cover-less novel.
+	results = runAgentTools(t, env, alice.Token, []string{
+		`{"_tool":"query_library","args":{"sql":"SELECT novel_id, title FROM v_agent_novel_progress WHERE has_cover = 0"}}`,
+	}, nil)
+	if len(results) != 1 {
+		t.Fatalf("query_library: got %d tool results, want 1", len(results))
+	}
+	if !strings.Contains(results[0], withoutCover.ID) || strings.Contains(results[0], withCover.ID) {
+		t.Errorf("query_library has_cover=0 must return only the cover-less novel, got %s", results[0])
+	}
+
+	// Comics mirror the flag on list_comics/get_comic.
+	comicWithCover := createComicFor(t, env, alice.Token, "Comic Con Portada")
+	comicWithoutCover := createComicFor(t, env, alice.Token, "Comic Sin Portada")
+	resp = multipartRequest(t, env.handler, http.MethodPost, fmt.Sprintf("/api/v1/comics/%s/cover", comicWithCover.ID), alice.Token, "cover", "cover.png", tinyPNG(t))
+	assertStatus(t, resp, http.StatusOK)
+
+	results = runAgentTools(t, env, alice.Token, []string{`{"_tool":"list_comics","args":{}}`}, map[string]any{"media": "comics"})
+	if len(results) != 1 {
+		t.Fatalf("list_comics: got %d tool results, want 1", len(results))
+	}
+	var comics []map[string]any
+	if err := json.Unmarshal([]byte(results[0]), &comics); err != nil {
+		t.Fatalf("list_comics result is not JSON: %v (%s)", err, results[0])
+	}
+	comicCoverByTitle := map[string]bool{}
+	for _, item := range comics {
+		title, _ := item["title"].(string)
+		comicCoverByTitle[title], _ = item["hasCover"].(bool)
+	}
+	if !comicCoverByTitle["Comic Con Portada"] {
+		t.Errorf("list_comics: comic with uploaded cover must read hasCover=true, got %v", comicCoverByTitle)
+	}
+	if _, ok := comicCoverByTitle["Comic Sin Portada"]; !ok || comicCoverByTitle["Comic Sin Portada"] {
+		t.Errorf("list_comics: comic without cover must read hasCover=false, got %v", comicCoverByTitle)
+	}
+
+	results = runAgentTools(t, env, alice.Token, []string{`{"_tool":"get_comic","args":{"id":"` + comicWithoutCover.ID + `"}}`}, map[string]any{"media": "comics"})
+	if len(results) != 1 {
+		t.Fatalf("get_comic: got %d tool results, want 1", len(results))
+	}
+	var comicOne map[string]any
+	if err := json.Unmarshal([]byte(results[0]), &comicOne); err != nil {
+		t.Fatalf("get_comic result is not JSON: %v (%s)", err, results[0])
+	}
+	if got, _ := comicOne["hasCover"].(bool); got {
+		t.Errorf("get_comic (without cover): hasCover = %v, want false", got)
 	}
 }
 

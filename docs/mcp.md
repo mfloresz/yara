@@ -95,8 +95,11 @@ la seguridad real es el alcance del token, verificado también en cada llamada.
 
 - Las tools core (`yara_list_novels`, `yara_get_novel`, `yara_get_chapter`,
   `yara_get_active_jobs`, `yara_get_failed_jobs`, `yara_get_novel_jobs`,
-  `yara_get_job`, `yara_create_job`) declaran `outputSchema` y devuelven
-  además `structuredContent`; el resto devuelve JSON en el contenido de texto.
+  `yara_get_job`, `yara_create_job`, `yara_list_comics`, `yara_get_comic`)
+  declaran `outputSchema` y devuelven además `structuredContent`; el resto
+  devuelve JSON en el contenido de texto. `yara_list_novels`/`yara_get_novel`
+  y las de cómics incluyen `hasCover` (false = sin portada almacenada; se
+  muestra la de defecto).
 - Los listados devuelven `{items, count}` o `{jobs, total}` según la tool;
   `yara_get_chapter` pagina por líneas (`startLine`/`lineCount`,
   `totalLines`, `nextStartLine`).

@@ -41,6 +41,7 @@ import type {
   UpdateUrlResult,
   McpToken,
   WorkerToken,
+  V1CollectionMeta,
 } from "@/api/types";
 import type {
   Chapter,
@@ -519,6 +520,50 @@ export function createApiClient(defaultsRef: Ref<ServerDefaults | null>) {
           total: meta?.total,
           page: meta?.page,
           perPage: meta?.per_page,
+        };
+      },
+      // Server-side operations list: one page + filter counts/hosts and
+      // bulk-eligibility id sets in meta, instead of downloading the
+      // whole own library and filtering in the browser.
+      async listOperations(params: {
+        page?: number;
+        perPage?: number;
+        q?: string;
+        filter?: string;
+        host?: string;
+        sort?: string;
+        order?: string;
+      } = {}): Promise<{
+        items: Novel[];
+        total: number;
+        counts: NonNullable<V1CollectionMeta["counts"]>;
+        hosts: NonNullable<V1CollectionMeta["hosts"]>;
+        ids: string[];
+        eligible: NonNullable<V1CollectionMeta["eligible"]>;
+      }> {
+        const query = buildQuery({
+          page: params.page,
+          per_page: params.perPage,
+          fields: NOVEL_OPS_FIELDS,
+          q: params.q,
+          filter: params.filter && params.filter !== "all" ? params.filter : undefined,
+          host: params.host,
+          sort: params.sort,
+          order: params.order,
+        });
+        const result = await http.get<unknown>(`/api/v1/novels/operations${query}`);
+        const { data, meta } = unwrapCollection<Novel[]>(result);
+        return {
+          items: (Array.isArray(data) ? data : []).map(withDefaults),
+          total: meta?.total ?? 0,
+          counts: meta?.counts ?? { all: 0, actualizable: 0, updates: 0, pending: 0, active: 0, completed: 0 },
+          hosts: meta?.hosts ?? [],
+          ids: meta?.ids ?? [],
+          eligible: {
+            actualizable: meta?.eligible?.actualizable ?? [],
+            updates: meta?.eligible?.updates ?? [],
+            pending: meta?.eligible?.pending ?? [],
+          },
         };
       },
       async get(novelId: string): Promise<Novel | null> {

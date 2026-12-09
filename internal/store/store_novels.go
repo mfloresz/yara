@@ -344,6 +344,42 @@ func (s *Store) findNovelListRows(where string, params dbx.Params, limit, offset
 	return out, nil
 }
 
+// novelOpsColumns is the narrow projection behind the operations page:
+// only the fields its rows and filters read. Unlike ListNovels it never
+// calls populateLastReadAt (the page does not request reading progress),
+// so a request costs one query regardless of library size.
+var novelOpsColumns = []string{
+	"id", "owner",
+	"source_language", "target_language",
+	"source_title", "source_author",
+	"status", "url", "cover", "thumbnail",
+	"chapter_count", "translated_count",
+	"last_checked_at", "last_check_new_chapters",
+	"created", "updated",
+}
+
+// ListOwnNovelsForOps returns every novel owned by userID in the ops
+// projection, newest first. Filtering/pagination happen in the caller
+// (the operations filters depend on parser probes and active jobs, which
+// the store does not know).
+func (s *Store) ListOwnNovelsForOps(userID string) ([]Novel, error) {
+	rows := []novelListRow{}
+	err := s.App.DB().
+		Select(novelOpsColumns...).
+		From(NovelsCollection).
+		Where(dbx.NewExp("owner = {:owner}", dbx.Params{"owner": userID})).
+		OrderBy("created DESC").
+		All(&rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Novel, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, novelFromListRow(row))
+	}
+	return out, nil
+}
+
 func (s *Store) ListNovels(userID string, limit int, offset int, sortField string, sortOrder string, opts ListNovelOptions) ([]Novel, bool, error) {
 	sortField = string(normalizeNovelSortField(sortField))
 	sortOrder = normalizeNovelSortOrder(sortOrder)

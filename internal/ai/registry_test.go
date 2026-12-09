@@ -38,13 +38,13 @@ func TestProvidersContainKnownEntries(t *testing.T) {
 		}
 		ids[p.ID] = true
 	}
-	for _, want := range []string{"venice", "opencode-go", "openrouter", "inferx"} {
+	for _, want := range []string{"venice", "opencode-go", "openrouter", "inferx", "liquid", "unsloth", "chutes"} {
 		if !ids[want] {
 			t.Fatalf("missing known provider %q", want)
 		}
 	}
-	if len(Providers()) != 4 {
-		t.Fatalf("expected 4 providers, got %d", len(Providers()))
+	if len(Providers()) != 7 {
+		t.Fatalf("expected 7 providers, got %d", len(Providers()))
 	}
 }
 
@@ -65,8 +65,8 @@ func TestContextWindowFor(t *testing.T) {
 	if got := ContextWindowFor("venice", "deepseek-v4-flash-0731"); got != 262144 {
 		t.Fatalf("venice context = %d, want 262144", got)
 	}
-	if got := ContextWindowFor("openrouter", "tencent/hy-mt2-30b-a3b"); got != 8000 {
-		t.Fatalf("hy-mt2 context = %d, want 8000", got)
+	if got := ContextWindowFor("openrouter", "tencent/hy4-flash"); got != 512000 {
+		t.Fatalf("hy4-flash context = %d, want 512000", got)
 	}
 	if got := ContextWindowFor("does-not-exist", "x"); got != 0 {
 		t.Fatalf("unknown provider context = %d, want 0", got)
@@ -109,7 +109,7 @@ func TestOpenCodeGoLunaVariantWireFormat(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("failed to decode request body: %v", err)
 		}
-		if body["model"] != "gpt-5.6-luna" {
+		if body["model"] != "gpt-6-luna" {
 			t.Fatalf("unexpected model: %v", body["model"])
 		}
 		reasoning, ok := body["reasoning"].(map[string]any)
@@ -126,7 +126,7 @@ func TestOpenCodeGoLunaVariantWireFormat(t *testing.T) {
 	provider := &OpenAIProvider{
 		APIKey:  "test-key",
 		BaseURL: srv.URL,
-		Model:   "openai/gpt-5.6-luna (reasoning: medium)",
+		Model:   "openai/gpt-6-luna (reasoning: medium)",
 	}
 	if _, err := provider.TranslateText(context.Background(), TranslateTextInput{TextToTranslate: "hello"}); err != nil {
 		t.Fatalf("TranslateText failed: %v", err)
@@ -208,22 +208,18 @@ func TestProviderByIDOpenRouter(t *testing.T) {
 		t.Fatalf("unexpected base url: %q", info.BaseURL)
 	}
 	wantModels := []string{
-		"openai/gpt-5.6-luna (reasoning: none)",
-		"openai/gpt-5.6-luna (reasoning: low)",
-		"openai/gpt-5.6-luna (reasoning: medium)",
-		"deepseek/deepseek-v4-flash-0731",
-		"google/gemini-3.5-flash-lite",
-		"tencent/hy-mt2-30b-a3b",
-		"mistralai/mistral-small-2603",
-		"mistralai/ministral-14b-2512",
-		"inclusionai/ling-3.0-flash",
-		"xiaomi/mimo-v2.6-flash",
-		"liquid/lfm-2.5-2.6b:free",
-		"liquid/lfm-2.5-24b-a2b",
-		"liquid/lfm-2.5-2.6b",
-		"liquid/lfm-3-1.7b:free",
-		"liquid/lfm-3-1.7b",
-		"nvidia/nemotron-3.5-lightning",
+		"openai/gpt-6-luna (reasoning: none)",
+		"openai/gpt-6-luna (reasoning: low)",
+		"openai/gpt-6-luna (reasoning: medium)",
+		"tencent/hy4-flash",
+		"meta/muse-spark-1.3-contributor",
+		"anthropic/claude-haiku-5.5",
+		"meta/muse-ember",
+		"thinkingmachines/inkling-2-mini",
+		"inclusionai/ling-3.2-air",
+		"nvidia/nemotron-3.5-super-vl:free",
+		"meta/muse-ember-1.1:free",
+		"qwen/qwen4-35b-a3b",
 	}
 	if len(info.Models) != len(wantModels) {
 		t.Fatalf("unexpected model list: %v", info.Models)
@@ -238,13 +234,47 @@ func TestProviderByIDOpenRouter(t *testing.T) {
 	}
 }
 
+// TestProviderByIDCatalogProviders pins the providers copied from the Pixeo
+// assistant catalog (inferx trimmed to its single model, plus liquid,
+// unsloth and chutes) so the catalog cannot drift silently.
+func TestProviderByIDCatalogProviders(t *testing.T) {
+	want := map[string]struct {
+		baseURL      string
+		defaultModel string
+		models       int
+	}{
+		"inferx":  {"https://model.inferx.net/endpoints/v1", "glm-5.3-flash", 1},
+		"liquid":  {"https://api.liquid.ai/openai/v1", "lfm3-vl-2b", 1},
+		"unsloth": {"https://museum-donna-ion-saturday.trycloudflare.com/v1", "LiquidAI/LFM3-VL-2B-GGUF:Q8_0", 1},
+		"chutes":  {"https://llm.chutes.ai/v1", "google/gemma-4-31B-turbo-TEE", 7},
+	}
+	for id, w := range want {
+		info, ok := ProviderByID(id)
+		if !ok {
+			t.Fatalf("provider %q not registered", id)
+		}
+		if info.BaseURL != w.baseURL {
+			t.Errorf("provider %q base url = %q, want %q", id, info.BaseURL, w.baseURL)
+		}
+		if info.DefaultModel != w.defaultModel {
+			t.Errorf("provider %q default model = %q, want %q", id, info.DefaultModel, w.defaultModel)
+		}
+		if len(info.Models) != w.models {
+			t.Errorf("provider %q has %d models, want %d: %v", id, len(info.Models), w.models, info.Models)
+		}
+		if !info.OpenAICompat {
+			t.Errorf("provider %q should be OpenAI compatible", id)
+		}
+	}
+}
+
 func TestOpenRouterReasoningVariantWireFormat(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("failed to decode request body: %v", err)
 		}
-		if body["model"] != "openai/gpt-5.6-luna" {
+		if body["model"] != "openai/gpt-6-luna" {
 			t.Fatalf("unexpected model: %v", body["model"])
 		}
 		reasoning, ok := body["reasoning"].(map[string]any)
@@ -261,7 +291,7 @@ func TestOpenRouterReasoningVariantWireFormat(t *testing.T) {
 	provider := &OpenAIProvider{
 		APIKey:     "test-key",
 		BaseURL:    srv.URL,
-		Model:      "openai/gpt-5.6-luna (reasoning: medium)",
+		Model:      "openai/gpt-6-luna (reasoning: medium)",
 		OpenRouter: true,
 	}
 	if _, err := provider.TranslateText(context.Background(), TranslateTextInput{TextToTranslate: "hello"}); err != nil {

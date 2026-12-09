@@ -27,7 +27,7 @@ func (s *Server) agentComicTools(userID string) []ai.AgentTool {
 func (s *Server) agentToolListComics(userID string) ai.AgentTool {
 	return ai.AgentTool{
 		Name:        "list_comics",
-		Description: "List the comics in the user's library (own plus shared with them), newest first, with progress counters.",
+		Description: "List the comics in the user's library (own plus shared with them), newest first, with progress counters. hasCover tells you whether a cover image is stored (cover or thumbnail; false means the comic shows the default cover).",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -74,6 +74,7 @@ func (s *Server) agentToolListComics(userID string) ai.AgentTool {
 					"id": c.ID, "title": c.SourceTitle, "author": c.SourceAuthor,
 					"chapterCount": c.ChapterCount, "downloadedCount": c.DownloadedCount,
 					"status": c.Status, "isPublic": c.IsPublic,
+					"hasCover": strings.TrimSpace(c.CoverFile) != "" || strings.TrimSpace(c.ThumbnailFile) != "",
 				})
 			}
 			return marshalToolResult(out)
@@ -84,7 +85,7 @@ func (s *Server) agentToolListComics(userID string) ai.AgentTool {
 func (s *Server) agentToolGetComic(userID string) ai.AgentTool {
 	return ai.AgentTool{
 		Name:        "get_comic",
-		Description: "Get one comic of the user's library by id: metadata plus download stats.",
+		Description: "Get one comic of the user's library by id: metadata plus download stats, and hasCover (whether a cover image is stored; false means the comic shows the default cover).",
 		InputSchema: json.RawMessage(`{
   "type": "object",
   "properties": {
@@ -111,7 +112,8 @@ func (s *Server) agentToolGetComic(userID string) ai.AgentTool {
 				"id": comic.ID, "title": comic.SourceTitle, "author": comic.SourceAuthor,
 				"description": comic.SourceDescription, "status": comic.Status,
 				"tags": comic.Tags, "url": comic.URL,
-				"stats": stats,
+				"hasCover": strings.TrimSpace(comic.CoverFile) != "" || strings.TrimSpace(comic.ThumbnailFile) != "",
+				"stats":    stats,
 			})
 		},
 	}
