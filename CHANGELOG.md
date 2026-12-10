@@ -1,5 +1,25 @@
 # Changelog
 
+## [v0.55.0] - 2026-12-10
+
+### ⚠️ Breaking changes
+
+- **Public endpoints now reject stray PocketBase tokens.** With the PocketBase upgrade, a request carrying an invalid or expired `Authorization` header to a public endpoint is answered `401` instead of being treated as anonymous. Cookie-authenticated browser sessions are unaffected, and `/mcp` and `/api/v1/worker-auth/validate` still accept their own (non-PocketBase) tokens as before.
+
+### What's new
+
+- **MCP personal access tokens.** Create scoped (`read`/`write`), expiring tokens from Settings and drive Yara from any MCP client through the new Streamable HTTP endpoint at `/mcp`, which exposes the assistant's tool catalog (including job-failure lookup tools). Tokens are stored hashed, shown in plaintext only once, and revoked on password change/reset or account block.
+- **Visual manga translation for comics.** New `manga-translate` jobs run page images through a configurable external processor (server URL, encrypted access token, OCR/render defaults in the new manga settings): cleaned and translated pages, per-page status, thumbnails, and an editor page with re-render and per-page run support.
+- **Job failures are now durable and actionable.** Jobs persist machine-readable error codes, the failing phase, and per-chapter failures; failed update plans are recorded as failed jobs instead of vanishing into HTTP errors, empty comic downloads fail instead of silently succeeding, and the Jobs views surface failed jobs awaiting attention with delete support (`DELETE /api/v1/jobs/{id}`).
+- **Novels operations page loads server-side.** New `GET /api/v1/novels/operations` endpoint handles filtering, sorting, and pagination over your library (with counts and host/eligibility metadata), so bulk operations no longer download the whole library. Agent and MCP novel/comic listings also gain a `hasCover` signal.
+- **Comic settings dialog.** A Settings button on the comic page now opens a dialog covering identity, bilingual metadata, cover upload, notes, redownload, and delete; deleting a comic also cascades to its pages and reading progress.
+- **Three new AI providers.** Liquid, Unsloth, and Chutes join the provider catalog (Venice renamed to Venice AI), with refreshed model context limits.
+
+### Housekeeping
+
+- **Frontend tooling moved from npm to Bun.** Bun 1.3.10 now drives installs and builds locally and in CI (`bun.lock` replaces `package-lock.json`); Node remains only as the runtime for the `vue-tsc`/`vite` binaries.
+- **Embedded PocketBase updated to v0.43.1 and Go to 1.27.5.** PocketBase now publishes from its new `ganigeorgiev.com` host instead of GitHub (imports updated accordingly), picking up upstream security fixes in PocketBase, SQLite, and the Go standard library; armv7/arm64 builds revalidated.
+
 ## [v0.54.0] - 2026-11-18
 
 ### What's new
@@ -846,4 +866,5 @@
 [v0.52.0]: https://github.com/mfloresz/yara/compare/v0.51.0...v0.52.0
 [v0.53.0]: https://github.com/mfloresz/yara/compare/v0.52.0...v0.53.0
 [v0.54.0]: https://github.com/mfloresz/yara/compare/v0.53.0...v0.54.0
-[Previous release]: https://github.com/mfloresz/yara/releases/tag/v0.53.0
+[v0.55.0]: https://github.com/mfloresz/yara/compare/v0.54.0...v0.55.0
+[Previous release]: https://github.com/mfloresz/yara/releases/tag/v0.54.0
