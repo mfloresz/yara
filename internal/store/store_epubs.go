@@ -3,9 +3,9 @@ package store
 import (
 	"io"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 )
 
 func (s *Store) UpsertEpub(userID string, epub *Epub, fileName, mimeType string, fileBlob []byte) (*Epub, error) {

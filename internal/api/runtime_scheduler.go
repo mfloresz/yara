@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"translator-server/internal/parserhost"
 	"translator-server/internal/store"
 )

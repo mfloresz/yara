@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 
 	"translator-server/internal/secure"
 )

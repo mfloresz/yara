@@ -1,12 +1,11 @@
 package store
 
 import (
-	"context"
 	"errors"
 	"time"
 
-	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 var ErrInvalidCurrentPassword = errors.New("invalid current password")
@@ -33,7 +32,7 @@ func (s *Store) ChangePassword(userID, tokenKey, currentPassword, newPassword, c
 		user.SetPassword(newPassword)
 		// Apply the actual PocketBase collection policy, including its character
 		// minimum, maximum and optional pattern. Never trim or normalize passwords.
-		if err := user.Collection().Fields.GetByName(core.FieldNamePassword).ValidateValue(context.Background(), tx, user); err != nil {
+		if err := user.Collection().Fields.GetByName(core.FieldNamePassword).ValidateValue(tx, user); err != nil {
 			return ErrInvalidInput
 		}
 		user.RefreshTokenKey()

@@ -148,7 +148,7 @@ Anti-referencias: nada de “admin dashboard” denso ni móvil como breakpoint 
 
 | Capa | Tecnología |
 |---|---|
-| Backend | Go 1.26, PocketBase embebido, `goai` para proveedores OpenAI-compatibles, `log/slog` |
+| Backend | Go 1.27.5, PocketBase embebido, `goai` para proveedores OpenAI-compatibles, `log/slog` |
 | Frontend | Vue 3 + Vite + Naive UI + TypeScript + vue-router + PWA |
 | IA | 4 providers registrados: `venice` (default), `openrouter`, `opencode-go`, `inferx` — claves almacenadas con AES-GCM |
 | Persistencia | SQLite (vía PocketBase), esquema idempotente en `store_schema.go`, flag `--migrate-db` para breaking changes |

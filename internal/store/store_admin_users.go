@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/dbx"
 )
 
 // AdminUserNovel is the lightweight novel row shown in the admin user drawer.

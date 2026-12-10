@@ -10,7 +10,7 @@ This project uses the `impeccable` skill for frontend work. Before touching UI i
 
 ## What this is
 
-`translator-server` — single Go binary that embeds PocketBase, ships a Vue frontend inside the binary, and exposes a JSON API for translating literary novels with configurable AI providers. Module path is `translator-server` (Go 1.26.4).
+`translator-server` — single Go binary that embeds PocketBase, ships a Vue frontend inside the binary, and exposes a JSON API for translating literary novels with configurable AI providers. Module path is `translator-server` (Go 1.27.5, PocketBase module `ganigeorgiev.com/pocketbase/pocketbase` v0.43.1).
 
 Layout:
 

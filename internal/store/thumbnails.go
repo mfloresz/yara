@@ -17,8 +17,8 @@ import (
 
 	_ "golang.org/x/image/webp"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/filesystem"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/filesystem"
 	"golang.org/x/image/draw"
 )
 

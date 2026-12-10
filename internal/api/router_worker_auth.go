@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 )
 
 type pendingAuth struct {
@@ -80,6 +80,10 @@ func registerWorkerAuthPublicRoutes(router *pbrouter.Router[*core.RequestEvent],
 		return nil
 	})
 
+	// Same exemption as /mcp: the worker token in the Authorization header
+	// is not a PocketBase auth JWT and would be rejected by the global
+	// rejectUnknownToken middleware (PocketBase >= 0.42) before reaching
+	// this handler's own ValidateWorkerToken check.
 	router.GET("/api/v1/worker-auth/validate", func(e *core.RequestEvent) error {
 		token := e.Request.Header.Get("Authorization")
 		if len(token) > 7 && token[:7] == "Bearer " {
@@ -103,7 +107,7 @@ func registerWorkerAuthPublicRoutes(router *pbrouter.Router[*core.RequestEvent],
 			"extensionId": validated.ExtensionID,
 			"label":       validated.Label,
 		})
-	})
+	}).Unbind(apis.DefaultRejectUnknownTokenMiddlewareId)
 
 	router.GET("/api/v1/worker-auth/callback", func(e *core.RequestEvent) error {
 		token := e.Request.URL.Query().Get("token")

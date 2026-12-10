@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // rateLimiter is an in-memory token-bucket limiter keyed by arbitrary string

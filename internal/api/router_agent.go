@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	"translator-server/internal/ai"
 	"translator-server/internal/store"
@@ -149,13 +149,13 @@ func agentTurnContextWindow(aiSettings store.AISettings) int {
 
 // agentChatEvent is one NDJSON line of the streaming response.
 type agentChatEvent struct {
-	Type      string          `json:"type"`
-	SessionID string          `json:"sessionId,omitempty"`
-	Text      string          `json:"text,omitempty"`
+	Type      string `json:"type"`
+	SessionID string `json:"sessionId,omitempty"`
+	Text      string `json:"text,omitempty"`
 	// Reasoning carries one reasoning_delta chunk. Kept separate from Text
 	// so the client can render thinking in its own collapsible surface
 	// instead of interleaving it with the answer prose.
-	Reasoning string `json:"reasoning,omitempty"`
+	Reasoning string          `json:"reasoning,omitempty"`
 	Step      int             `json:"step,omitempty"`
 	Tool      string          `json:"tool,omitempty"`
 	Args      string          `json:"args,omitempty"`

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"translator-server/internal/ai"
 	"translator-server/internal/config"
 	"translator-server/internal/secure"

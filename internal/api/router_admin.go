@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"translator-server/internal/store"
 )
 

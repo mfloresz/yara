@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 // backupDownload is mounted under the admin group (/api/v1/admin/backups/export)

@@ -7,9 +7,10 @@ import (
 	"net/http"
 	"strings"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
 )
 
 type mcpTokenAuth struct {
@@ -29,9 +30,12 @@ func registerMcpRoutes(router *pbrouter.Router[*core.RequestEvent], s *Server) {
 		handler.ServeHTTP(e.Response, e.Request)
 		return nil
 	}
-	router.GET("/mcp", delegate)
-	router.POST("/mcp", delegate)
-	router.DELETE("/mcp", delegate)
+	// The MCP personal access token is not a PocketBase auth JWT, so the
+	// global rejectUnknownToken middleware (PocketBase >= 0.42) would 401
+	// every request before this handler's own token validation runs.
+	router.GET("/mcp", delegate).Unbind(apis.DefaultRejectUnknownTokenMiddlewareId)
+	router.POST("/mcp", delegate).Unbind(apis.DefaultRejectUnknownTokenMiddlewareId)
+	router.DELETE("/mcp", delegate).Unbind(apis.DefaultRejectUnknownTokenMiddlewareId)
 }
 
 // mcpHTTPHandler builds the stateless Streamable HTTP handler: bearer-token

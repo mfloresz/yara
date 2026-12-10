@@ -8,8 +8,8 @@ import (
 
 	"translator-server/internal/store"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/hook"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 )
 
 // requireAdmin rejects the request with a v1 problem+json 403 unless the

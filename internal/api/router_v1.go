@@ -1,9 +1,9 @@
 package api
 
 import (
-	"github.com/pocketbase/pocketbase/apis"
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 )
 
 // registerV1Routes mounts the canonical /api/v1/* API. Each v1 route delegates

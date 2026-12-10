@@ -142,7 +142,7 @@ Anti-references: no dense "admin dashboard" look, and no mobile-as-afterthought 
 
 | Layer | Technology |
 |---|---|
-| Backend | Go 1.26, embedded PocketBase, `goai` for OpenAI-compatible providers, `log/slog` |
+| Backend | Go 1.27.5, embedded PocketBase, `goai` for OpenAI-compatible providers, `log/slog` |
 | Frontend | Vue 3 + Vite + Naive UI + TypeScript + vue-router + PWA |
 | AI | 4 registered providers: `venice` (default), `openrouter`, `opencode-go`, `inferx` — keys stored with AES-GCM |
 | Persistence | SQLite (via PocketBase), idempotent schema in `store_schema.go`, `--migrate-db` flag for breaking changes |

@@ -1,7 +1,7 @@
 package store
 
 import (
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func userFromRecord(record *core.Record) User {

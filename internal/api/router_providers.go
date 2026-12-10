@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/pocketbase/pocketbase/core"
-	pbrouter "github.com/pocketbase/pocketbase/tools/router"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	pbrouter "ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 )
 
 func registerV1ProviderRoutes(api *pbrouter.RouterGroup[*core.RequestEvent], s *Server) {
