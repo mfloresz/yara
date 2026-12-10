@@ -126,7 +126,7 @@ AppServices (provide/inject) ← authState ← localStorage (token)
 ## Build
 
 ```bash
-cd frontend && npm install && npm run build
+cd frontend && bun install --frozen-lockfile && bun run build
 # vue-tsc -b && vite build → frontend/dist/
 ```
 

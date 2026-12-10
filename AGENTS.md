@@ -38,13 +38,13 @@ Layout:
 
 All commands are run from the repo root unless noted.
 
-- `make build` — builds the frontend (`npm install && npm run build`) then compiles `bin/translator-server-linux-amd64-<VERSION>` (e.g. `bin/translator-server-linux-amd64-dev` with the default `VERSION=dev`) with `CGO_ENABLED=0` and `-trimpath -ldflags="-s -w"`. The build is CGO-disabled on purpose so it can be cross-compiled. **Run that versioned binary** (check `ls -l bin/` for the exact name) — a stale `bin/translator-server` from an older layout will silently run old code.
+- `make build` — builds the frontend (`bun install --frozen-lockfile && bun run build`) then compiles `bin/translator-server-linux-amd64-<VERSION>` (e.g. `bin/translator-server-linux-amd64-dev` with the default `VERSION=dev`) with `CGO_ENABLED=0` and `-trimpath -ldflags="-s -w"`. The build is CGO-disabled on purpose so it can be cross-compiled. **Run that versioned binary** (check `ls -l bin/` for the exact name) — a stale `bin/translator-server` from an older layout will silently run old code.
 - `make android` — same, with `GOOS=android GOARCH=arm64`, output `bin/translator-server-android-arm64`. For Termux; pair with `--data-dir $HOME/data` and a high port (e.g. 5176).
 - `make compress` — wraps the built binary with UPX (must be installed).
 - `make dev` — prints the two-terminal instructions; does not start anything.
 - Run the server: `./bin/translator-server` (defaults: `:5176`, `./data` next to binary) or `go run ./cmd/server --addr :5176 --data-dir ./data`.
-- Dev loop — terminal 1 `cd frontend && npm run dev` (port 5175, proxies `/api` and `/ai` to `127.0.0.1:5176`); terminal 2 `go run ./cmd/server --addr :5176 --data-dir ./data`.
-- If you change the frontend, re-run `make build` (or `npm run build` in `frontend/`) so `frontend/dist/` reflects your changes. `frontend_embed.go` embeds that directory; stale builds silently serve the old SPA.
+- Dev loop — terminal 1 `cd frontend && bun run dev` (port 5175, proxies `/api` and `/ai` to `127.0.0.1:5176`); terminal 2 `go run ./cmd/server --addr :5176 --data-dir ./data`.
+- If you change the frontend, re-run `make build` (or `bun run build` in `frontend/`) so `frontend/dist/` reflects your changes. `frontend_embed.go` embeds that directory; stale builds silently serve the old SPA.
 
 ## Debug proxy for Cloudflare-protected sites
 
@@ -199,7 +199,7 @@ When generating the changelog, run `git log --oneline vPREV..HEAD` and `git diff
 ## Tests & verification
 
 - Backend: `go test ./...`. Integration tests live next to handlers (`internal/api/router_integration_test.go`, `import_url_test.go`, `runtime_config_test.go`, `refine_test.go`, `segmentation_test.go`, `cleaner_test.go`) and `internal/store/store_test.go`. They boot a real PocketBase against `t.TempDir()` via the shared `newAPITestEnv` helper — there is no in-memory mock.
-- Frontend: `npm run build` (which runs `vue-tsc -b && vite build`) is the typecheck. There is no separate `npm test`.
+- Frontend: `bun run build` (which runs `vue-tsc -b && vite build`) is the typecheck. There is no separate test script. Bun is the package manager (`bun.lock`, `bun install --frozen-lockfile`); Node must still be on PATH as the runtime for the `vue-tsc`/`vite` binaries (node shebang — they fail under the Bun runtime, e.g. `bun run --bun build` breaks `.vue` module resolution).
 - Parser scripts under `parsers/` have no Go test counterpart. Exercise them with `./bin/translator-server -check-parser parsers/<site>.js -check-url <novel-url>`, which runs probe/toc/chapter and prints the snapshot as JSON. `internal/api` covers the engine wiring with testdata scripts in `internal/api/testdata/parsers/`.
 - No linter is configured in the repo. `go vet ./...` is the minimum sanity check used by the planning docs.
 - The planning docs (`docs/pocketbase-multiuser-plan.md`, `docs/go-backend-refactor-plan.md`) mention `rtk err go build ./cmd/server` / `rtk test go test ./...` as their validation steps — `rtk` is a third-party CLI wrapper for ripgrep-style output. Plain `go build ./cmd/server` and `go test ./...` work too.

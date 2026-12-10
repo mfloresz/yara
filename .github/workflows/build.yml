@@ -60,6 +60,14 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      # Node stays only as the runtime for the vue-tsc/vite binaries
+      # (node shebang; they fail under the Bun runtime). Bun is the
+      # package manager and script runner.
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -68,8 +76,8 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         run: |
-          npm install
-          npm run build
+          bun install --frozen-lockfile
+          bun run build
 
       - name: Setup Android NDK
         if: matrix.goos == 'android' && matrix.goarch == 'arm'

@@ -158,13 +158,13 @@ Anti-references: no dense "admin dashboard" look, and no mobile-as-afterthought 
 
 ```bash
 # Terminal 1 — frontend with HMR on :5175 (proxies /api and /ai → :5176)
-cd frontend && npm run dev
+cd frontend && bun run dev
 
 # Terminal 2 — backend on :5176
 go run ./cmd/server --addr :5176 --data-dir ./data
 ```
 
-After touching the frontend, `npm run build` (or `make build`) regenerates `frontend/dist/` — the Go binary embeds that directory, and a stale build silently serves the old SPA.
+After touching the frontend, `bun run build` (or `make build`) regenerates `frontend/dist/` — the Go binary embeds that directory, and a stale build silently serves the old SPA.
 
 ### Production
 
@@ -234,7 +234,7 @@ docs/                  API docs and architecture codemaps
 ```bash
 go test ./...            # unit + integration (real PocketBase in t.TempDir, no mocks)
 go test -short ./...     # skips the slower live-URL tests
-npm run build            # the real typecheck (vue-tsc -b && vite build)
+bun run build            # the real typecheck (vue-tsc -b && vite build)
 go vet ./...
 ```
 

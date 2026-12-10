@@ -164,13 +164,13 @@ Anti-referencias: nada de “admin dashboard” denso ni móvil como breakpoint 
 
 ```bash
 # Terminal 1 — frontend con HMR en :5175 (proxies /api y /ai → :5176)
-cd frontend && npm run dev
+cd frontend && bun run dev
 
 # Terminal 2 — backend en :5176
 go run ./cmd/server --addr :5176 --data-dir ./data
 ```
 
-Si tocas el frontend, `npm run build` (o `make build`) regenera `frontend/dist/` — el binario Go embebe ese directorio, y un build rancio sirve la SPA vieja en silencio.
+Si tocas el frontend, `bun run build` (o `make build`) regenera `frontend/dist/` — el binario Go embebe ese directorio, y un build rancio sirve la SPA vieja en silencio.
 
 ### Producción
 
@@ -240,7 +240,7 @@ docs/                  Documentación de API y codemaps de arquitectura
 ```bash
 go test ./...            # unitarios + integración (PocketBase real en t.TempDir, sin mocks)
 go test -short ./...     # salta los tests live-URL más lentos
-npm run build            # el typecheck real (vue-tsc -b && vite build)
+bun run build            # el typecheck real (vue-tsc -b && vite build)
 go vet ./...
 ```
 

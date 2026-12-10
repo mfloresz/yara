@@ -107,7 +107,7 @@ go run ./cmd/server          # Run from source (default :5176, ./data)
 ```bash
 go test ./...                # All tests (unit + integration)
 go test -short ./...         # Skip live-URL scraper tests
-npm run build                # Frontend typecheck (vue-tsc + vite build)
+bun run build                # Frontend typecheck (vue-tsc + vite build)
 ```
 
 ## Ports and configuration
